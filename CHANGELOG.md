@@ -10,6 +10,10 @@ Kotlin and RN bundle versions follow Semantic Versioning independently.
 
 ## [Unreleased]
 
+### Backend
+- fix: obras que ganharam capítulo novo agora aparecem em "Continuar lendo" e em "Obras seguidas atualizadas" assim que a lista é atualizada, sem precisar puxar para atualizar várias vezes
+- fix: o reenvio das notificações (ntfy) após falhas de conexão não estoura mais o contador de espera e passa a respeitar o teto de 30 segundos
+
 ## [[2026.11.10.1744](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.11.10.1744)] - 2026-11-10
 
 Nova inteligência de notificações, menus contextuais rápidos e maior controle sobre os trilhos da tela inicial. / New smart notifications, quick context menus, and greater control over home screen shelves.
