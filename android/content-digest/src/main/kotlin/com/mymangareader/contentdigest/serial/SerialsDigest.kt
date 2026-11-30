@@ -106,6 +106,18 @@ suspend fun buildSerialsDigest(
 
     val minimals = response.data.serials.map { serialDigestFromListData(it, serverInfo, resolvedAtEpochMs) }
 
+    // A series whose total pages or last-chapter-added date moved since the list we last held got a
+    // chapter: the chapters and resume point in its own cached rows are stale and the list cannot
+    // refill them. Those rows are dropped BEFORE the merge, so it writes the list fields alone
+    // (chapters == null) and the next read of that series is a miss that fetches it. Only the series
+    // that changed pay for it. Pages READ is left out on purpose: reading moves it constantly.
+    val previous = readSerialsSnapshot(cache)?.serials?.associateBy { it.id }
+    if (previous != null) {
+        minimals
+            .filter { fresh -> previous[fresh.id]?.let { it.pages?.total != fresh.pages?.total || it.lastUpdatesUTC?.chapterAdded != fresh.lastUpdatesUTC?.chapterAdded } == true }
+            .forEach { discardSerialRows(cache, it.id) }
+    }
+
     // ONE read + ONE transactional write for the whole list, instead of a get()+put() per series
     // (that per-series loop is what made a ~120-series library take ~12s on device). readFilter is
     // domain+variant-scoped so the pre-merge read is a single query with no IN-list / host-param

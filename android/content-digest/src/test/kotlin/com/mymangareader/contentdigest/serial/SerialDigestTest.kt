@@ -1605,6 +1605,49 @@ class SerialsDigestTest {
         }
 
     @Test
+    fun `a list refresh that shows a new chapter drops the series' stale cached digest`() =
+        runTest {
+            activateGroup()
+            plugin.serialsListResult = Result.success(listOf(fakePluginSerial("s1", pagesRead = 10, totalPages = 10)))
+            buildSerialsDigest(server, cache)
+            plugin.serialResult = Result.success(fakePluginSerial("s1", pagesRead = 10, totalPages = 10))
+            plugin.chaptersListResult = Result.success(listOf(fakeChapter("ch1", decimalNumber = 1.0, pageCount = 10)))
+            buildSerialDigest(server, "s1", cache, force = true)
+
+            // A chapter arrives: the list says so, the series' own row still holds one chapter.
+            plugin.serialsListResult = Result.success(listOf(fakePluginSerial("s1", pagesRead = 10, totalPages = 20)))
+            buildSerialsDigest(server, cache, force = true)
+            plugin.serialResult = Result.success(fakePluginSerial("s1", pagesRead = 10, totalPages = 20))
+            plugin.chaptersListResult =
+                Result.success(listOf(fakeChapter("ch1", decimalNumber = 1.0, pageCount = 10), fakeChapter("ch2", decimalNumber = 2.0, pageCount = 10)))
+
+            val next = buildSerialDigest(server, "s1", cache) as SerialDigest.Success
+
+            assertEquals(2, next.chapters?.list?.size)
+        }
+
+    @Test
+    fun `a list refresh that only moves pages read keeps the series' cached digest`() =
+        runTest {
+            activateGroup()
+            plugin.serialsListResult = Result.success(listOf(fakePluginSerial("s1", pagesRead = 0, totalPages = 10)))
+            buildSerialsDigest(server, cache)
+            plugin.serialResult = Result.success(fakePluginSerial("s1", pagesRead = 0, totalPages = 10))
+            plugin.chaptersListResult = Result.success(listOf(fakeChapter("ch1", decimalNumber = 1.0, pageCount = 10)))
+            buildSerialDigest(server, "s1", cache, force = true)
+
+            plugin.serialsListResult = Result.success(listOf(fakePluginSerial("s1", pagesRead = 4, totalPages = 10)))
+            buildSerialsDigest(server, cache, force = true)
+            // A fetch would now return two chapters; the cached row (one chapter) must be what is served.
+            plugin.chaptersListResult =
+                Result.success(listOf(fakeChapter("ch1", decimalNumber = 1.0, pageCount = 10), fakeChapter("ch2", decimalNumber = 2.0, pageCount = 10)))
+
+            val next = buildSerialDigest(server, "s1", cache) as SerialDigest.Success
+
+            assertEquals(1, next.chapters?.list?.size)
+        }
+
+    @Test
     fun `marking a chapter stamps the read date into the snapshot`() =
         runTest {
             activateGroup()

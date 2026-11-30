@@ -66,6 +66,25 @@ internal fun segmentKey(
 
 private fun SerialFields.Chapters.isSplit() = list.isEmpty() && total > 0
 
+/**
+ * Drops every cached digest of one series (each options variant, and the index of a split one), so
+ * the next read of it is a miss and rebuilds from the server. Used when the list shows the series
+ * changed shape (a chapter was added): the chapters and the resume point inside the row are then
+ * stale, and the list cannot supply them. The orphan segment rows are overwritten by the next write.
+ */
+internal suspend fun discardSerialRows(
+    cache: Cache,
+    seriesId: String,
+) {
+    for (full in listOf(false, true)) {
+        for (external in listOf(false, true)) {
+            val key = "$seriesId:$full:$external"
+            cache.persistent.invalidate(key, SERIAL_CACHE_VARIANT)
+            cache.persistent.invalidate(segmentIndexKey(key), SERIAL_SEGMENT_VARIANT)
+        }
+    }
+}
+
 /** A series row as read back: the digest with its chapters in place, and the main row's cache entry. */
 internal class SerialRow(
     val digest: SerialDigest.Success,
