@@ -10,6 +10,28 @@ Kotlin and RN bundle versions follow Semantic Versioning independently.
 
 ## [Unreleased]
 
+## [[2026.12.01.0246](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.01.0246)] - 2026-12-01
+
+As obras com novos capítulos agora aparecem instantaneamente na sua lista de leitura e o sistema de notificações foi corrigido para funcionar de forma mais estável. / Titles with new chapters now appear instantly in your reading list and the notification system was fixed to work more reliably.
+
+### **Backend** - `1.11.1`
+
+**[pt-BR]**
+- As obras que receberam capítulos novos agora surgem automaticamente na seção de "Continuar lendo" e na lista de seguidas sem a necessidade de atualizar a página manualmente.
+- O sistema de alertas corrigiu uma falha de conexão que causava lentidão, garantindo que as notificações sejam entregues de maneira eficiente.
+
+**[en]**
+- Series with recent chapter releases show up immediately in your "Continue Reading" and followed lists without requiring a manual refresh.
+- The alert system resolved a connectivity issue that caused delays, ensuring that push notifications are delivered promptly.
+
+### **Frontend** - `1.12.0`
+
+**[pt-BR]**
+- Sem alterações nesta versão.
+
+**[en]**
+- No changes in this version.
+
 ## [[2026.11.10.1744](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.11.10.1744)] - 2026-11-10
 
 Nova inteligência de notificações, menus contextuais rápidos e maior controle sobre os trilhos da tela inicial. / New smart notifications, quick context menus, and greater control over home screen shelves.
