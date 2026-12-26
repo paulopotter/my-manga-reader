@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, render, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
 const mockHasServerConfigured = jest.fn();
@@ -8,6 +8,16 @@ jest.mock('../../bridge/startup', () => ({
   StartupBridge: {
     hasServerConfigured: (...a: unknown[]) => mockHasServerConfigured(...a),
     hasFollowedSeries: (...a: unknown[]) => mockHasFollowedSeries(...a),
+  },
+}));
+
+const mockFollowedListeners: ((ids: string[]) => void)[] = [];
+jest.mock('../../bridge/series', () => ({
+  SeriesFollowedEmitter: {
+    addListener: (_name: string, cb: (ids: string[]) => void) => {
+      mockFollowedListeners.push(cb);
+      return { remove: () => mockFollowedListeners.splice(mockFollowedListeners.indexOf(cb), 1) };
+    },
   },
 }));
 
@@ -100,6 +110,23 @@ describe('StartupProvider / useStartup', () => {
     );
     await waitFor(() => expect(getByText('false|true|0|dashboard|true')).toBeTruthy());
     expect(mockUnlock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the favorites tab when the first one arrives, never moving the start tab', async () => {
+    const { getByText, unmount } = render(
+      <StartupProvider>
+        <Probe />
+      </StartupProvider>,
+    );
+    await waitFor(() => expect(getByText('false|false|0|library|false')).toBeTruthy());
+
+    act(() => mockFollowedListeners.forEach(cb => cb(['1'])));
+    expect(getByText('false|true|0|library|false')).toBeTruthy();
+    act(() => mockFollowedListeners.forEach(cb => cb([])));
+    expect(getByText('false|true|0|library|false')).toBeTruthy();
+
+    unmount();
+    expect(mockFollowedListeners).toHaveLength(0);
   });
 
   it('falls back to the library on a fresh install even when the dashboard is the choice', async () => {

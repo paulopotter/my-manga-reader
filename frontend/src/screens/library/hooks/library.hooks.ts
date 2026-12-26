@@ -8,7 +8,7 @@ import type { Strings } from '../../../shared/i18n';
 import { EventBus, useEvent } from '../../../shared/managers/events';
 import { SerialsService, SerialService } from '../../../shared/services/serials';
 import { ChapterEvents } from '../../../shared/tools/chapters';
-import { SeriesTool, SerieTool, SerieEvents, serieDigestResolvedPayload } from '../../../shared/tools/serials';
+import { FollowedSyncTool, SeriesTool, SerieTool, SerieEvents, serieDigestResolvedPayload } from '../../../shared/tools/serials';
 import { SeriesDigestIndex, type SeriesDigestIndexEntry } from '../../../shared/managers/store';
 import { StartScreenPrefs } from '../../../shared/tools/startup';
 import { LibraryEvents } from '../library.events';
@@ -582,7 +582,12 @@ export function useLibrary({ filter, prefsKey = 'library' }: UseLibraryOptions =
     [],
   );
 
-  const refresh = useCallback(() => load(true), [load]);
+  // Favorites are asked for again too, on their own: the list doesn't wait, and what changed
+  // arrives through SeriesFollowedEmitter.
+  const refresh = useCallback(() => {
+    FollowedSyncTool.sync({ force: true });
+    return load(true);
+  }, [load]);
 
   const setViewMode = useCallback(
     (mode: LibraryViewMode) => {

@@ -8,6 +8,7 @@ import { AdultFilterProvider } from './shared/context/adult-filter';
 import { StartupProvider } from './shared/context/startup';
 import { ImmersiveProvider, useImmersive } from './shared/context/immersive';
 import { registerSeriesDigestIndexListener } from './shared/managers/store';
+import { registerFollowedSyncOnForeground } from './shared/tools/serials';
 import { registerNotificationHistoryListener } from './shared/services/notifications';
 import { RootNavigator, Routes, BOTTOM_NAV_ROUTES } from './navigation';
 import { linking } from './navigation/linking.config';
@@ -60,6 +61,7 @@ function AppContent() {
     // as an explicit boot call, not an import side effect. Idempotent.
     registerSeriesDigestIndexListener();
     registerNotificationHistoryListener();
+    registerFollowedSyncOnForeground();
 
     async function boot() {
       const lang = await ConfigRepository.getAppLocale().catch(() => 'en');

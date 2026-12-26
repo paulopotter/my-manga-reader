@@ -9,6 +9,7 @@ import {
   ServersService,
   ServerService,
 } from '../../../shared/services/servers';
+import { FollowedSyncTool } from '../../../shared/tools/serials';
 import { assembleLibrary, seedLibrary } from '../../library/hooks';
 import { getStrings, useStrings } from '../../../shared/i18n';
 import { Routes } from '../../../navigation/routes';
@@ -117,7 +118,8 @@ export async function runSplashBoot(opts: {
   // The server's active URL is now resolved. If a metadata server exists, resolve it too against
   // that URL — cascade, per the user's design. Best-effort, non-blocking: a missing metadata
   // group or an unreachable one is fine, the Library's own metadata sync re-resolves lazily.
-  resolveMetadataServer();
+  // Favorites are synced right after, also without holding the splash: it needs both servers.
+  resolveMetadataServer().then(() => FollowedSyncTool.sync());
 
   onStep('loading library');
   onProgress(P.warmingLibrary);

@@ -48,6 +48,12 @@ jest.mock('@react-native-community/netinfo', () => ({
   default: { fetch: (...a: unknown[]) => mockNetInfoFetch(...a) },
 }));
 
+const mockSync = jest.fn();
+jest.mock('../../../shared/tools/serials', () => ({
+  ...jest.requireActual('../../../shared/tools/serials'),
+  FollowedSyncTool: { sync: (...a: unknown[]) => mockSync(...a) },
+}));
+
 import { StartupBridge } from '../../../shared/bridge/startup';
 import { OtaModule } from '../../../native/OtaModule';
 import { ServersService, ServerService } from '../../../shared/services/servers';
@@ -109,6 +115,13 @@ describe('runSplashBoot', () => {
     expect(assemble).toHaveBeenCalledTimes(1);
     expect(seed).toHaveBeenCalledTimes(1);
     expect(r.destination).toEqual({ kind: 'home' });
+  });
+
+  it('syncs the favorites in the background, without holding the splash', async () => {
+    mockSync.mockReturnValue(new Promise(() => {}));
+    const r = await runSplashBoot(noopSteps);
+    expect(r.destination).toEqual({ kind: 'home' });
+    expect(mockSync).toHaveBeenCalledTimes(1);
   });
 
   it('navigates anyway if the warm-up outlasts the cap, then seeds when it finishes', async () => {

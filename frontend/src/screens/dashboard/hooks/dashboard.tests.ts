@@ -52,6 +52,22 @@ jest.mock('../../../shared/services/followed-series', () => ({
   FollowedSeriesService: { ids: { get: (...a: unknown[]) => mockFollowedIds(...a) } },
 }));
 
+const mockFollowedListeners: ((ids: string[]) => void)[] = [];
+jest.mock('../../../shared/bridge', () => ({
+  ...jest.requireActual('../../../shared/bridge'),
+  SeriesFollowedEmitter: {
+    addListener: (_name: string, cb: (ids: string[]) => void) => {
+      mockFollowedListeners.push(cb);
+      return { remove: () => mockFollowedListeners.splice(mockFollowedListeners.indexOf(cb), 1) };
+    },
+  },
+}));
+
+const mockSync = jest.fn();
+jest.mock('../../../shared/tools/serials/followed-sync.tool', () => ({
+  FollowedSyncTool: { sync: (...a: unknown[]) => mockSync(...a) },
+}));
+
 import { useDashboard } from './dashboard.hooks';
 
 const NOW = 1_800_000_000_000;
@@ -143,6 +159,40 @@ describe('useDashboard', () => {
     mockSerialsGet.mockResolvedValueOnce({ isSuccess: false, error: { code: 'x', message: 'nope' } });
     const { result } = renderHook(() => useDashboard());
     await waitFor(() => expect(result.current.status).toBe('error'));
+  });
+
+  it('reloads without forcing when the favorites really changed elsewhere', async () => {
+    const { result, unmount } = renderHook(() => useDashboard());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    mockSerialsGet.mockClear();
+
+    await act(async () => mockFollowedListeners.forEach(cb => cb(['2'])));
+    expect(mockSerialsGet).not.toHaveBeenCalled();
+
+    mockFollowedIds.mockResolvedValue(['1']);
+    await act(async () => mockFollowedListeners.forEach(cb => cb(['1'])));
+    expect(mockSerialsGet).toHaveBeenCalledTimes(1);
+    expect(mockSerialsGet).toHaveBeenCalledWith({ force: false });
+
+    unmount();
+    expect(mockFollowedListeners).toHaveLength(0);
+  });
+
+  it('ignores a favorites change that arrives before the first load', async () => {
+    mockSerialsGet.mockReturnValue(new Promise(() => {}));
+    mockFollowedIds.mockReturnValue(new Promise(() => {}));
+    renderHook(() => useDashboard());
+    mockSerialsGet.mockClear();
+    await act(async () => mockFollowedListeners.forEach(cb => cb(['1'])));
+    expect(mockSerialsGet).not.toHaveBeenCalled();
+  });
+
+  it('pull-to-refresh also syncs the favorites', async () => {
+    const { result } = renderHook(() => useDashboard());
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(mockSync).not.toHaveBeenCalled();
+    await act(async () => { await result.current.refresh(); });
+    expect(mockSync).toHaveBeenCalledWith({ force: true });
   });
 
   it('pull-to-refresh is the only force, and a failed reload keeps what is on screen', async () => {

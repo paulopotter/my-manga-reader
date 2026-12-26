@@ -8,6 +8,7 @@ import {
   EXTERNAL_METADATA_RESOLVED_EVENT,
   ExternalMetadataEmitter,
   type ExternalMetadataResolvedEvent,
+  SeriesFollowedEmitter,
 } from '../../../shared/bridge';
 import { EventBus, useEvent } from '../../../shared/managers/events';
 import { ChapterEvents, DEFAULT_CHAPTER_DATE_STYLE } from '../../../shared/tools/chapters';
@@ -426,6 +427,14 @@ export function useSerie({ seriesId, origin }: { seriesId: string; origin?: NavO
     },
     [seriesId, applyMarkUpdate],
   );
+
+  // The favorite may change while this screen is open: a sync brings another device's change.
+  useEffect(() => {
+    const sub = SeriesFollowedEmitter.addListener('seriesFollowedIds', (ids: string[]) => {
+      setIsFollowed(ids.includes(seriesId));
+    });
+    return () => sub.remove();
+  }, [seriesId]);
 
   const toggleFollow = useCallback(() => {
     return SerieTool.toggleFollow({ seriesId, prevValue: isFollowed, onUpdate: setIsFollowed });

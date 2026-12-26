@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { StartupBridge } from '../../bridge';
+import { SeriesFollowedEmitter, StartupBridge } from '../../bridge';
 import { StartScreenPrefs } from '../../tools/startup';
 import type { StartupState } from './startup.types';
 
@@ -45,6 +45,16 @@ export function StartupProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     load();
+  }, []);
+
+  // The first favorite may arrive while the app is open (a sync on a new device): show its tab. Only
+  // ever turns it on, and leaves startTab alone — taking the tab away, or moving the start tab, would
+  // pull the user out of the screen they are on. The next open settles both.
+  useEffect(() => {
+    const sub = SeriesFollowedEmitter.addListener('seriesFollowedIds', (ids: string[]) => {
+      if (ids.length > 0) {setHasFollowedSeries(true);}
+    });
+    return () => sub.remove();
   }, []);
 
   return (

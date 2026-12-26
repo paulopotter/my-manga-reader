@@ -10,12 +10,19 @@ jest.mock('@react-navigation/native', () => ({
 // The native emitter that announces enrichment finishing after the page rendered. Captured here
 // so a test can fire one on demand — there is no real native side under Jest.
 const enrichmentListeners: ((event: unknown) => void)[] = [];
+const mockFollowedListeners: ((ids: string[]) => void)[] = [];
 jest.mock('../../../shared/bridge', () => ({
   EXTERNAL_METADATA_RESOLVED_EVENT: 'externalMetadataResolved',
   ExternalMetadataEmitter: {
     addListener: (_name: string, cb: (event: unknown) => void) => {
       enrichmentListeners.push(cb);
       return { remove: () => enrichmentListeners.splice(enrichmentListeners.indexOf(cb), 1) };
+    },
+  },
+  SeriesFollowedEmitter: {
+    addListener: (_name: string, cb: (ids: string[]) => void) => {
+      mockFollowedListeners.push(cb);
+      return { remove: () => mockFollowedListeners.splice(mockFollowedListeners.indexOf(cb), 1) };
     },
   },
 }));
@@ -297,6 +304,19 @@ describe('useSerie', () => {
     });
     expect(mockToggleFollow).toHaveBeenCalledWith(expect.objectContaining({ seriesId: 's1', prevValue: false }));
     expect(result.current.isFollowed).toBe(true);
+  });
+
+  it('follows the star changing outside this screen, until it unmounts', async () => {
+    const { result, unmount } = renderHook(() => useSerie({ seriesId: 's1', origin: 'LIBRARY' }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => mockFollowedListeners.forEach(cb => cb(['other', 's1'])));
+    expect(result.current.isFollowed).toBe(true);
+    act(() => mockFollowedListeners.forEach(cb => cb(['other'])));
+    expect(result.current.isFollowed).toBe(false);
+
+    unmount();
+    expect(mockFollowedListeners).toHaveLength(0);
   });
 
   it('exposes realize from useAction', async () => {

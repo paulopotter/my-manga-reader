@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
+import { SeriesFollowedEmitter } from '../../../shared/bridge';
 import type { SerialDigest } from '../../../shared/bridge';
 import { useAdultFiltered } from '../../../shared/context/adult-filter';
 import { useStrings } from '../../../shared/i18n';
@@ -9,7 +10,7 @@ import { HiddenContinueManager, ReadingProgressManager } from '../../../shared/m
 import { SerialService, SerialsService } from '../../../shared/services/serials';
 import { ConcurrencyTool } from '../../../shared/tools/concurrency';
 import { DEFAULT_HOME_SETTINGS, HomeSettingsTool, type HomeSettings } from '../../../shared/tools/home-settings';
-import { SeriesTool, SerieEvents, SerieTool, type Serie } from '../../../shared/tools/serials';
+import { FollowedSyncTool, SeriesTool, SerieEvents, SerieTool, type Serie } from '../../../shared/tools/serials';
 import { DASHBOARD_LIMITS, DashboardTool } from '../dashboard.tool';
 import type { DashboardData, DashboardItem, DashboardStatus, LocalProgress } from '../dashboard.types';
 
@@ -65,6 +66,8 @@ export function useDashboard() {
   // What the rails show right now, so a reload starts from it instead of from nothing.
   const shownContinueRef = useRef<Serie[]>([]);
   const shownFollowedRef = useRef<Map<string, Serie | null>>(new Map());
+  // null until the first load: nothing on screen to be out of date yet.
+  const shownFollowedIdsRef = useRef<Set<string> | null>(null);
   // Only the latest request may write state: focus and pull-to-refresh can overlap.
   const requestRef = useRef(0);
 
@@ -139,6 +142,7 @@ export function useDashboard() {
       };
 
       if (request !== requestRef.current) {return;}
+      shownFollowedIdsRef.current = followed;
       // Paint now, with what is already known for the rails that need a digest.
       shownContinueRef.current = resolved.filter((s): s is Serie => s != null);
       shownFollowedRef.current = new Map(digests);
@@ -198,6 +202,17 @@ export function useDashboard() {
     load({ force: false });
   });
 
+  // A favorite changed elsewhere — another screen, or another device through a sync. Only a set that
+  // really differs from the one on screen is worth a reload.
+  useEffect(() => {
+    const sub = SeriesFollowedEmitter.addListener('seriesFollowedIds', (ids: string[]) => {
+      const shown = shownFollowedIdsRef.current;
+      if (shown == null || (shown.size === ids.length && ids.every(id => shown.has(id)))) {return;}
+      load({ force: false });
+    });
+    return () => sub.remove();
+  }, [load]);
+
   // Adult filter at read time. The series that survive it are the only ones any rail can see;
   // the continue-reading digests are narrowed to the same set.
   const visibleSeries = useAdultFiltered({ items: source?.series ?? [], idOf: serie => serie.id });
@@ -230,6 +245,7 @@ export function useDashboard() {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
+    FollowedSyncTool.sync({ force: true });
     await load({ force: true });
     setRefreshing(false);
   }, [load]);
