@@ -32,6 +32,12 @@ server confirms — an optimistic value, applied locally, while the write goes o
 background. Similar to #2 but the source is the user's own just-performed action, not
 necessarily the cache. On confirm it's kept; on failure it's reverted.
 
+**Favorites are local-first**: what confirms the star is the device's own table, so an enrichment
+server that fails never reverts it. The change waits and goes out on the next sync with its original
+date. A sync runs on boot, on returning to the app (at most once a minute) and on pull-to-refresh of
+the Library or Home; it never blocks a screen, and what it changes arrives through
+`SeriesFollowedEmitter`.
+
 ## How they compose (precedence, highest first)
 
 1. **Force refresh in flight / just completed** → its server value. Ignore everything below.

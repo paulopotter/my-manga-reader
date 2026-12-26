@@ -10,6 +10,17 @@ Kotlin and RN bundle versions follow Semantic Versioning independently.
 
 ## [Unreleased]
 
+### Backend
+
+- feat: o plugin do servidor de metadados passa a listar, consultar e gravar favoritos, como capacidade opcional
+- feat: o banco local guarda quais favoritos o servidor já confirmou, sem perder os que já existiam
+
+### Frontend
+
+- feat: favoritos sincronizados com o servidor de metadados, com a mudança mais recente vencendo; continuam salvos no aparelho e funcionam sem conexão
+- feat: a sincronização acontece ao abrir o app, ao voltar para ele e ao puxar para atualizar na Biblioteca ou na Home; o que falhar é reenviado depois com a data original
+- feat: a estrela na tela da série, a Home e a aba de favoritos reagem na hora a favoritos mudados em outro aparelho
+
 ## [[2026.12.01.0246](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.01.0246)] - 2026-12-01
 
 As obras com novos capítulos agora aparecem instantaneamente na sua lista de leitura e o sistema de notificações foi corrigido para funcionar de forma mais estável. / Titles with new chapters now appear instantly in your reading list and the notification system was fixed to work more reliably.

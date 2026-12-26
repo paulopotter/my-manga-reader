@@ -130,6 +130,7 @@ Room tables split by model:
 | `ServerGroupEntity` / `ServerUrlEntity` | Server groups + URLs (`:server`) |
 | `ExternalMetadataGroupEntity` / `ExternalMetadataUrlEntity` | Groups + URLs (`:external-metadata-server`) |
 | `PageCacheEntity` | Page-URL cache (reader data side) |
+| `FollowedSeriesEntity` | Favorites on this device; `syncedAtMs` is null until the enrichment server confirmed the row. Unfavorited series have no row |
 
 | Legacy model (being removed) | Still used by | Goes when |
 |---|---|---|
@@ -266,6 +267,8 @@ Replaces `features/bff/BffFeature.kt`. Own module because it enriches by correla
 doesn't read content. Facade `ExternalMetadataServer.kt` manages groups + `match`/`matches`
 (given a batch of series refs, returns metadata matches), exposes `ExternalMetadataResponse<T>`.
 `plugins/m3/M3Plugin.kt` is the user's personal BFF, uses `Cache.network` for single-flight.
+Favorites are an optional plugin capability (`ExternalMetadataPlugin.favorites`, null by default).
+It speaks the app's series ids only: the provider's own key (M3's slug) never leaves the plugin.
 
 ### `:app` — Android shell + NativeModule bridges
 
@@ -284,8 +287,8 @@ owns the Android-12 splash via `core-splashscreen` — there is no `SplashActivi
 | `ServerBridgeModule` | `:server` | server groups, `listSerials`, plugin-level reads/writes (`setChapterRead`, progress) |
 | `CacheBridgeModule` (+ `CacheBridgeMappers`) | `:cache` | `persistentX`/`memoryKotlinX` × get/put/invalidate/purge. `network` **not** bridged (its `block` is Kotlin) |
 | `PreferencesBridgeModule` (+ `PreferencesBridgeMappers`) | `:preferences` | get/put/delete/deleteDomain |
-| `ExternalMetadataBridgeModule` | `:external-metadata-server` | groups + `match`/`matches` |
-| `FollowedSeriesBridgeModule` | `FollowedSeriesDao` | follow is 100% local — separate from `SeriesModule` so `SerieTool` depends on just the DAO |
+| `ExternalMetadataBridgeModule` | `:external-metadata-server` | groups + `match`/`matches` + `listFavorites`/`getFavorite`/`setFavorite` |
+| `FollowedSeriesBridgeModule` | `FollowedSeriesDao` | the local favorites — separate from `SeriesModule` so its callers depend on just the DAO. Reads and writes rows only; the sync is decided in RN (`followed-sync.tool.ts`) |
 | `ScreenControlModule` | WindowManager | `keepScreenOn`/`allowScreenOff`/`setImmersiveMode` — side-effect-only since Task 039 |
 | `NetworkStatusModule` | `ActiveUrlWatcher` | `activeUrlChanged` stream — genuinely native origin |
 | `OtaEventBridge` / `OtaBindingsModule` | `:tools` OTA | `otaBundleReady` event + Hilt `@Binds` |
@@ -413,8 +416,11 @@ Where the **canonical shape** of each domain is defined in RN, and optimistic ac
 - `serials/serial.tool.ts` — `SerieTool` (`normalize.digest` → `Serie`; `normalize.card` →
   `SerialCard`, the row shape a card/list item renders, labels already localized; `relabel`
   rebuilds those labels from the row's own raw fields after an in-place patch or a language
-  change; `isFollowed`, `toggleFollow` optimistic via `FollowedSeriesBridge`). Its plural
+  change; `isFollowed`, `toggleFollow` optimistic via `FollowedSyncTool`). Its plural
   sibling `serials/serials.tool.ts` holds `SeriesTool.normalize` (a digest list → `Serie[]`).
+- `serials/followed-sync.tool.ts` — `FollowedSyncTool` (`toggle`, `push`, `sync`) keeps the local
+  favorites and the enrichment server's in step, newest change wins. `decideFollowedSync` is the
+  whole rule set, pure. Unfollows are remembered for 24 h in `RecentUnfollows` (`managers/store/`).
 - `reader/reader-prefs.tool.ts` — `ReaderPrefs` (keep-screen-on / immersive, `:preferences`,
   domain `readerPrefs`). In `shared/` because both Config and Reader consume it.
 - `actions/action.tool.ts` — `ActionContract` + `createNavigateAction(...)`, EventBus-ready.
