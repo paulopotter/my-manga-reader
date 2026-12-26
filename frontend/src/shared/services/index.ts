@@ -2,6 +2,7 @@ export * from './books';
 export * from './categories';
 export * from './chapters';
 export * from './diagnostics';
+export * from './favorites';
 export * from './followed-series';
 export * from './pages';
 export * from './reader-flags';

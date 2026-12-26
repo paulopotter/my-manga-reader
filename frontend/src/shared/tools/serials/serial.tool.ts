@@ -3,6 +3,7 @@ import { EventBus, EventsManager } from '../../managers/events';
 import type { ContentEvent } from '../../managers/events';
 import { NotificationEvents } from '../../services/notifications';
 import { FollowedSeriesBridge } from '../../bridge';
+import { FollowedSyncTool } from './followed-sync.tool';
 import type { Strings } from '../../i18n';
 import type {
   ChapterDigestSuccess,
@@ -430,18 +431,17 @@ export const SerieTool = {
     };
   },
 
-  // Series "follow" is 100% local today (FollowedSeriesBridge → FollowedSeriesDao, Room — no
-  // Kavita server round trip). Known limitation, deliberately not solved here: stays a plain
-  // local toggle until a richer "followed series" design (possibly server-synced) replaces it —
-  // that future work only touches this file, not any of its callers.
+  // What this device says. FollowedSyncTool keeps it in step with the enrichment server.
   isFollowed(seriesId: string): Promise<boolean> {
     return FollowedSeriesBridge.isFollowed({ seriesId });
   },
 
   // Same optimistic/confirm/revert shape as ChapterTool.mark.read/unread — onUpdate fires
   // immediately with the optimistic value (the opposite of prevValue, defaulting to `true` when
-  // the caller doesn't know the current state), then again once FollowedSeriesBridge.toggle
-  // actually resolves (confirming it) or rejects (reverting). The returned Promise is a
+  // the caller doesn't know the current state), then again once the device is written (confirming
+  // it) or that write fails (reverting). The enrichment server is told in the background and never
+  // reverts the star by failing; if it answers with a newer change, SeriesFollowedEmitter carries
+  // it to the screens. The returned Promise is a
   // convenience for a caller that only wants the immediate value.
   toggleFollow({
     seriesId,
@@ -455,7 +455,7 @@ export const SerieTool = {
     const optimistic = !(prevValue ?? false);
     onUpdate?.(optimistic);
 
-    FollowedSeriesBridge.toggle({ seriesId })
+    FollowedSyncTool.toggle({ seriesId })
       .then(() => onUpdate?.(optimistic))
       .catch(() => onUpdate?.(!optimistic));
 

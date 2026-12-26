@@ -80,6 +80,13 @@ export interface ExternalMetadataMatch {
   externalIds?: ExternalMetadataExternalIds;
 }
 
+// One series' favorite state on the enrichment server. No date when the server states none.
+export interface ExternalMetadataFavorite {
+  seriesId: string;
+  isFavorite: boolean;
+  changedAtEpochMs?: number;
+}
+
 interface ExternalMetadataBridgeModuleInterface {
   // providers
   listProviders(): Promise<ProviderInfo[]>;
@@ -169,6 +176,17 @@ interface ExternalMetadataBridgeModuleInterface {
     seriesIds: string[],
     seriesNames: string[],
   ): Promise<(ExternalMetadataMatch | null)[]>;
+
+  // favorites — null from get/set: the server does not know this series. set answers with what is in
+  // force there, which may differ from what was sent (the newest change wins).
+  listFavorites(): Promise<ExternalMetadataFavorite[]>;
+  getFavorite(seriesId: string, seriesName: string): Promise<ExternalMetadataFavorite | null>;
+  setFavorite(
+    seriesId: string,
+    seriesName: string,
+    isFavorite: boolean,
+    changedAtEpochMs: number,
+  ): Promise<ExternalMetadataFavorite | null>;
 }
 
 export const ExternalMetadataBridge: ExternalMetadataBridgeModuleInterface =

@@ -1,17 +1,18 @@
 jest.mock('../../bridge/followed-series', () => ({
   FollowedSeriesBridge: {
-    toggle: jest.fn(),
     isFollowed: jest.fn(),
   },
 }));
+jest.mock('./followed-sync.tool', () => ({ FollowedSyncTool: { toggle: jest.fn() } }));
 
 import { SerieTool, type Serie } from './serial.tool';
 import type { Strings } from '../../i18n/strings';
 import { FollowedSeriesBridge } from '../../bridge/followed-series';
+import { FollowedSyncTool } from './followed-sync.tool';
 import type { ChapterDigestSuccess, SerialDigestSuccess, SerialMetadata, ServerActiveInfo } from '../../bridge/digest';
 import type { ExternalMetadataMatch } from '../../bridge/external';
 
-const mockToggle = FollowedSeriesBridge.toggle as jest.Mock;
+const mockToggle = FollowedSyncTool.toggle as jest.Mock;
 const mockIsFollowed = FollowedSeriesBridge.isFollowed as jest.Mock;
 
 // Lets a pending .then()/.catch() chain attached to a mock Promise settle before assertions run.
@@ -312,7 +313,7 @@ describe('SerieTool.isFollowed / toggleFollow', () => {
     expect(onUpdate).toHaveBeenNthCalledWith(2, false);
   });
 
-  it('forwards seriesId to FollowedSeriesBridge.toggle', async () => {
+  it('forwards seriesId to FollowedSyncTool.toggle', async () => {
     mockToggle.mockResolvedValue(undefined);
     await SerieTool.toggleFollow({ seriesId: 's1' });
     expect(mockToggle).toHaveBeenCalledWith({ seriesId: 's1' });
