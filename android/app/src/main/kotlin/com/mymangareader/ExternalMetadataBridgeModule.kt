@@ -14,6 +14,7 @@ import com.mymangareader.externalmetadataserver.ExternalMetadataUrlInfo
 import com.mymangareader.externalmetadataserver.NewExternalMetadataGroup
 import com.mymangareader.externalmetadataserver.NewExternalMetadataUrl
 import com.mymangareader.externalmetadataserver.ProviderInfo
+import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataFavorite
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataMatch
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataSeriesRef
 import com.mymangareader.server.Server
@@ -451,6 +452,46 @@ class ExternalMetadataBridgeModule
             }
         }
 
+        // ── favorites ────────────────────────────────────────────────────────
+
+        @ReactMethod
+        fun listFavorites(promise: Promise) {
+            scope.launch {
+                runCatching { externalMetadataServer.favorites.list(activeProviderId(), server).data }
+                    .resolveOrReject(promise, "LIST_FAVORITES_ERROR") { favorites ->
+                        Arguments.createArray().also { arr -> favorites.forEach { arr.pushMap(it.toWritableMap()) } }
+                    }
+            }
+        }
+
+        @ReactMethod
+        fun getFavorite(
+            seriesId: String,
+            seriesName: String,
+            promise: Promise,
+        ) {
+            scope.launch {
+                val ref = ExternalMetadataSeriesRef(seriesId, activeProviderId(), seriesName)
+                runCatching { externalMetadataServer.favorites.get(ref, server).data }
+                    .resolveOrReject(promise, "GET_FAVORITE_ERROR") { it?.toWritableMap() }
+            }
+        }
+
+        @ReactMethod
+        fun setFavorite(
+            seriesId: String,
+            seriesName: String,
+            isFavorite: Boolean,
+            changedAtEpochMs: Double,
+            promise: Promise,
+        ) {
+            scope.launch {
+                val ref = ExternalMetadataSeriesRef(seriesId, activeProviderId(), seriesName)
+                runCatching { externalMetadataServer.favorites.set(ref, isFavorite, changedAtEpochMs.toLong(), server).data }
+                    .resolveOrReject(promise, "SET_FAVORITE_ERROR") { it?.toWritableMap() }
+            }
+        }
+
         // Which content provider the ids RN just handed us belong to. RN never passes this: a
         // series id it holds came from :server in the first place, so which plugin produced it is
         // something Kotlin already knows — sending it through JS would spread the value across
@@ -560,6 +601,13 @@ class ExternalMetadataBridgeModule
                 putString("url", url)
                 putInt("timeoutMs", timeoutMs)
                 putInt("priority", priority)
+            }
+
+        private fun ExternalMetadataFavorite.toWritableMap() =
+            Arguments.createMap().apply {
+                putString("seriesId", seriesId)
+                putBoolean("isFavorite", isFavorite)
+                changedAtEpochMs?.let { putDouble("changedAtEpochMs", it.toDouble()) }
             }
 
         private fun ExternalMetadataMatch.toWritableMap() =

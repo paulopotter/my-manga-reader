@@ -6,6 +6,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.mymangareader.core.database.FollowedSeriesDao
+import com.mymangareader.core.database.FollowedSeriesEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,14 +14,10 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
-// RN→Kotlin bridge for FollowedSeriesDao (:core, Room) — "series follow" is 100% local today (no
-// Kavita server round trip; see FollowedSeriesDao's own SQL). A separate module from SeriesModule
-// on purpose: SeriesModule mixes several unrelated concerns (chapter cache, sort prefs, follow),
-// this one only exposes the follow DAO, for the new series.tool (RN) to depend on directly instead
-// of the whole legacy SeriesModule surface. Known limitation, deliberately not solved here: this
-// stays a plain local toggle until a richer "followed series" design (possibly synced with the
-// server) replaces it — that future work only touches serie.tool (RN) plus whatever new bridge it
-// needs, not any of this module's callers.
+// RN→Kotlin bridge for FollowedSeriesDao (:core, Room) — the favorites as this device knows them. A
+// separate module from SeriesModule on purpose: SeriesModule mixes several unrelated concerns, this
+// one only exposes the follow DAO. Syncing with the enrichment server is decided in RN
+// (followed-sync.tool.ts); the methods below only read and write rows.
 @Singleton
 class FollowedSeriesBridgeModule
     @Inject
@@ -49,6 +46,79 @@ class FollowedSeriesBridgeModule
         ) {
             scope.launch {
                 runCatching { followedSeriesDao.isFollowed(seriesId) }.resolveOrReject(promise, "FOLLOWED_SERIES_IS_FOLLOWED_ERROR")
+            }
+        }
+
+        @ReactMethod
+        fun getAll(promise: Promise) {
+            scope.launch {
+                runCatching { followedSeriesDao.getAll() }
+                    .resolveOrReject(promise, "FOLLOWED_SERIES_GET_ALL_ERROR") { rows ->
+                        Arguments.createArray().also { arr ->
+                            rows.forEach { row ->
+                                arr.pushMap(
+                                    Arguments.createMap().apply {
+                                        putString("seriesId", row.seriesId)
+                                        putDouble("followedAtMs", row.followedAtMs.toDouble())
+                                        row.syncedAtMs?.let { putDouble("syncedAtMs", it.toDouble()) }
+                                    },
+                                )
+                            }
+                        }
+                    }
+            }
+        }
+
+        // Resolves false when the row is no longer the one that was compared (the user tapped the
+        // star meanwhile) — nothing is written then. Same for unfollowFromRemote.
+        @ReactMethod
+        fun confirmSynced(
+            seriesId: String,
+            expectedFollowedAtMs: Double,
+            followedAtMs: Double,
+            promise: Promise,
+        ) {
+            scope.launch {
+                runCatching {
+                    followedSeriesDao.confirmSynced(
+                        seriesId = seriesId,
+                        expectedFollowedAtMs = expectedFollowedAtMs.toLong(),
+                        followedAtMs = followedAtMs.toLong(),
+                        syncedAtMs = System.currentTimeMillis(),
+                    ) > 0
+                }.resolveOrReject(promise, "FOLLOWED_SERIES_CONFIRM_ERROR")
+            }
+        }
+
+        // Keeps an existing row as it is: a favorite made here meanwhile already says the same.
+        @ReactMethod
+        fun followFromRemote(
+            seriesId: String,
+            followedAtMs: Double,
+            promise: Promise,
+        ) {
+            scope.launch {
+                runCatching {
+                    followedSeriesDao.follow(
+                        FollowedSeriesEntity(
+                            seriesId = seriesId,
+                            followedAtMs = followedAtMs.toLong(),
+                            syncedAtMs = System.currentTimeMillis(),
+                        ),
+                    )
+                }.resolveOrReject(promise, "FOLLOWED_SERIES_FOLLOW_ERROR")
+            }
+        }
+
+        @ReactMethod
+        fun unfollowFromRemote(
+            seriesId: String,
+            expectedFollowedAtMs: Double,
+            promise: Promise,
+        ) {
+            scope.launch {
+                runCatching { followedSeriesDao.unfollowIfUnchanged(seriesId, expectedFollowedAtMs.toLong()) > 0 }
+                    .resolveOrReject(promise, "FOLLOWED_SERIES_UNFOLLOW_ERROR")
             }
         }
 

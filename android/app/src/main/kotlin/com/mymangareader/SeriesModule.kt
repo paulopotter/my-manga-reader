@@ -15,6 +15,7 @@ import com.mymangareader.features.kavita.series.SeriesDetail
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,7 +46,9 @@ class SeriesModule
 
         init {
             scope.launch {
-                followedSeriesDao.observeAllIds().collect { ids ->
+                // Room re-emits on any write to the table, including a sync mark that leaves the ids
+                // as they were — one per favorite on a first sync.
+                followedSeriesDao.observeAllIds().distinctUntilChanged().collect { ids ->
                     // Room's Flow emits the current state immediately on collection, which can race
                     // ahead of the JS bridge finishing setup (this module is constructed by Hilt as
                     // soon as the DI graph is ready, not once React is actually up) — emit() before
