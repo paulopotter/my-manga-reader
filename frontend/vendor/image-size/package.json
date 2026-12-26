@@ -1,0 +1,10 @@
+{
+  "name": "image-size",
+  "version": "2.3.0",
+  "description": "image-size 2 behind the call signature of version 1, which is the one Metro 0.80 uses",
+  "license": "MIT",
+  "main": "index.js",
+  "dependencies": {
+    "image-size-v2": "npm:image-size@2.3.0"
+  }
+}
