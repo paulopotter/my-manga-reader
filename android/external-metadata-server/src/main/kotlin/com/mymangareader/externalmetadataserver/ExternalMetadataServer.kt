@@ -5,6 +5,7 @@ import com.mymangareader.core.database.ExternalMetadataGroupDao
 import com.mymangareader.core.database.ExternalMetadataGroupEntity
 import com.mymangareader.core.database.ExternalMetadataUrlDao
 import com.mymangareader.core.database.ExternalMetadataUrlEntity
+import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataFavorite
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataMatch
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataPlugin
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataPluginRegistration
@@ -475,6 +476,44 @@ class ExternalMetadataServer
                 ): ExternalMetadataResponse<List<ExternalMetadataMatch?>> = syncByGroup(resolveGroupIdByServerUrl(server, kavitaUrl), series)
             }
 
+        // Favorites kept by the provider. Never cached here: both sides are compared by date, so a
+        // stored answer would only be a wrong one. A provider without the capability answers as if
+        // it knew no series.
+        val favorites: Favorites =
+            object : Favorites {
+                override suspend fun list(
+                    providerId: String,
+                    server: Server,
+                ): ExternalMetadataResponse<List<ExternalMetadataFavorite>> {
+                    requireContentProvider(providerId)
+                    return syncActive(server) { it.favorites?.list(providerId).orEmpty() }
+                }
+
+                override suspend fun get(
+                    series: ExternalMetadataSeriesRef,
+                    server: Server,
+                ): ExternalMetadataResponse<ExternalMetadataFavorite?> {
+                    requireContentProvider(series.providerId)
+                    return syncActive(server) { it.favorites?.get(series) }
+                }
+
+                override suspend fun set(
+                    series: ExternalMetadataSeriesRef,
+                    isFavorite: Boolean,
+                    changedAtEpochMs: Long,
+                    server: Server,
+                ): ExternalMetadataResponse<ExternalMetadataFavorite?> {
+                    requireContentProvider(series.providerId)
+                    return syncActive(server) { it.favorites?.set(series, isFavorite, changedAtEpochMs) }
+                }
+            }
+
+        // Without knowing whose ids these are, no series could be recognized — and a list where
+        // nothing is recognized reads as "nothing is a favorite". Failing keeps the caller's data.
+        private fun requireContentProvider(providerId: String) {
+            if (providerId.isBlank()) throw ExternalMetadataServerException("No active content provider to match favorites against")
+        }
+
         // Shared by match.sync/matches.sync — [action] is the raw plugin call (fetchMatch/
         // fetchMatches), bound by the caller. If activeGroupId is null, resolves+activates one via
         // [resolveNoHint] first. Runs [action] through withUrlRetry (in-group retry) against that
@@ -875,6 +914,25 @@ class ExternalMetadataServer
                 series: ExternalMetadataSeriesRef,
                 force: Boolean = false,
             ): ExternalMetadataResponse<ExternalMetadataMatch?>
+        }
+
+        interface Favorites {
+            suspend fun list(
+                providerId: String,
+                server: Server,
+            ): ExternalMetadataResponse<List<ExternalMetadataFavorite>>
+
+            suspend fun get(
+                series: ExternalMetadataSeriesRef,
+                server: Server,
+            ): ExternalMetadataResponse<ExternalMetadataFavorite?>
+
+            suspend fun set(
+                series: ExternalMetadataSeriesRef,
+                isFavorite: Boolean,
+                changedAtEpochMs: Long,
+                server: Server,
+            ): ExternalMetadataResponse<ExternalMetadataFavorite?>
         }
 
         interface Matches {

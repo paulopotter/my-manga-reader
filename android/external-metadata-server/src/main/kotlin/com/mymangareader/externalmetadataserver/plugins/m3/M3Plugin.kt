@@ -4,11 +4,15 @@ import com.mymangareader.cache.Cache
 import com.mymangareader.externalmetadataserver.plugins.CredentialField
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataAlternativeTitle
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataExternalIds
+import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataFavorite
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataMatch
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataPlugin
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataPluginRegistration
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataSeriesRef
+import com.mymangareader.tools.datetime.parseIsoUtcToEpochMs
+import com.mymangareader.tools.network.HttpResult
 import com.mymangareader.tools.network.RequestTool
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -16,9 +20,12 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.net.URLEncoder
 import java.text.Normalizer
+import java.time.Instant
 
 class M3PluginException(
     message: String,
@@ -44,6 +51,23 @@ private const val FETCH_MATCHES_CONCURRENCY = 4
 // ExternalMetadataPlugin.DEFAULT_READ_PROTECTION_WINDOW_MS (3s, "redundant back-to-back reads
 // only"), which proved too short in practice.
 private const val M3_CACHE_WINDOW_MS = 180_000L
+
+// The favorites list names series by slug only, and turning a slug into a content-provider id costs
+// one detail request. Kept across restarts so reading the list is one request, not one per favorite.
+// It is a cache, not an identity: it expires, so a retitled series (new slug) is looked up again.
+private const val SLUG_TO_SERIES_DOMAIN = "m3:slug-to-series"
+private const val SLUG_TO_SERIES_TTL_MS = 7 * 24 * 60 * 60 * 1000L
+
+// "Not on this content provider" may stop being true as soon as the series is added there.
+private const val SLUG_WITHOUT_SERIES_TTL_MS = 24 * 60 * 60 * 1000L
+
+private const val FAVORITES_LOOKUP_CONCURRENCY = 4
+
+private fun slugToSeriesCacheKey(
+    baseUrl: String,
+    providerId: String,
+    slug: String,
+) = "m3:slug-to-series:$baseUrl:$providerId:$slug"
 
 // Cache.network keys are scoped by baseUrl, not by plugin instance: resolvePlugin
 // (ExternalMetadataServer) builds a fresh M3Plugin on every resolution, and keying by baseUrl lets
@@ -92,7 +116,7 @@ class M3Plugin(
     companion object Info : ExternalMetadataPluginRegistration {
         override val id: String = "m3"
         override val displayName: String = "My Mangá Manager" // personal BFF
-        override val version: String = "1.1.0"
+        override val version: String = "1.2.0"
 
         override val credentialFields: List<CredentialField> = emptyList()
 
@@ -133,6 +157,7 @@ class M3Plugin(
         @SerialName("accepted_chapter_count") val acceptedChapterCount: Int? = null,
         @SerialName("last_chapter_name") val lastChapterName: String? = null,
         @SerialName("external_ids") val externalIds: List<ExternalIdDto> = emptyList(),
+        @SerialName("is_favorite") val isFavorite: Boolean = false,
     )
 
     // Only what the title search needs from a card: which series, and what it is called.
@@ -145,6 +170,26 @@ class M3Plugin(
     @Serializable
     private data class SearchResponseDto(
         val items: List<SearchItemDto> = emptyList(),
+    )
+
+    // Both an entry of GET /favorites and the answer of PUT /manga/{slug}/favorite.
+    @Serializable
+    private data class FavoriteDto(
+        val slug: String,
+        @SerialName("is_favorite") val isFavorite: Boolean,
+        @SerialName("changed_at") val changedAt: String? = null,
+    )
+
+    @Serializable
+    private data class FavoritesResponseDto(
+        val items: List<FavoriteDto> = emptyList(),
+    )
+
+    // Named `favorite` when sent, `is_favorite` when received.
+    @Serializable
+    private data class SetFavoriteDto(
+        val favorite: Boolean,
+        @SerialName("changed_at") val changedAt: String,
     )
 
     override val auth: ExternalMetadataPlugin.Auth =
@@ -232,6 +277,104 @@ class M3Plugin(
                 .filter { detail -> detail.alternativeTitles.any { it.value.normalizedForMatch() == wanted } }
         return byAlternative.singleOrNull()
     }
+
+    override val favorites: ExternalMetadataPlugin.Favorites =
+        object : ExternalMetadataPlugin.Favorites {
+            override suspend fun list(providerId: String): List<ExternalMetadataFavorite> {
+                val http = favoritesRequest(path = "/favorites")
+                if (http.status != 200) throw M3PluginException("M3 favorites failed: HTTP ${http.status}")
+                val items = m3Json.decodeFromString<FavoritesResponseDto>(http.body).items
+                val permits = Semaphore(FAVORITES_LOOKUP_CONCURRENCY)
+                return coroutineScope {
+                    items
+                        .map { item ->
+                            async { permits.withPermit { seriesIdOf(item.slug, providerId) }?.let { item.toFavorite(it) } }
+                        }.awaitAll()
+                        .filterNotNull()
+                }
+            }
+
+            override suspend fun get(series: ExternalMetadataSeriesRef): ExternalMetadataFavorite? {
+                val slug = slugOf(series) ?: return null
+                val detail = fetchDetailLive(slug) ?: return null
+                return ExternalMetadataFavorite(seriesId = series.id, isFavorite = detail.isFavorite, changedAtEpochMs = null)
+            }
+
+            override suspend fun set(
+                series: ExternalMetadataSeriesRef,
+                isFavorite: Boolean,
+                changedAtEpochMs: Long,
+            ): ExternalMetadataFavorite? {
+                val slug = slugOf(series) ?: return null
+                val body = SetFavoriteDto(favorite = isFavorite, changedAt = Instant.ofEpochMilli(changedAtEpochMs).toString())
+                val http = favoritesRequest("/manga/${slug.pathSegment()}/favorite", method = "PUT", body = m3Json.encodeToString(body))
+                if (http.status == 404) return null
+                if (http.status != 200) throw M3PluginException("M3 set favorite failed: HTTP ${http.status}")
+                // The series is tied to this slug even when M3 has no id for it (found by title), so
+                // the next list read can recognize it.
+                rememberSeriesId(slug, series.providerId, series.id)
+                return m3Json.decodeFromString<FavoriteDto>(http.body).toFavorite(series.id)
+            }
+        }
+
+    private fun FavoriteDto.toFavorite(seriesId: String) =
+        ExternalMetadataFavorite(
+            seriesId = seriesId,
+            isFavorite = isFavorite,
+            changedAtEpochMs = parseIsoUtcToEpochMs(changedAt),
+        )
+
+    private suspend fun slugOf(series: ExternalMetadataSeriesRef): String? = (fetchMangaById(series) ?: findByTitle(series.name))?.slug
+
+    // One series that cannot be looked up right now is left out of the list, never fails it.
+    private suspend fun seriesIdOf(
+        slug: String,
+        providerId: String,
+    ): String? {
+        val key = slugToSeriesCacheKey(baseUrl, providerId, slug)
+        cache.persistent.get(key)?.takeUnless { it.isExpired }?.let { return it.value.ifEmpty { null } }
+        return try {
+            val detail = fetchDetailLive(slug) ?: return null
+            val seriesId = detail.externalIds.firstOrNull { it.provider == providerId }?.externalId
+            rememberSeriesId(slug, providerId, seriesId)
+            seriesId
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun rememberSeriesId(
+        slug: String,
+        providerId: String,
+        seriesId: String?,
+    ) {
+        cache.persistent.put(
+            key = slugToSeriesCacheKey(baseUrl, providerId, slug),
+            value = seriesId.orEmpty(),
+            domain = SLUG_TO_SERIES_DOMAIN,
+            ttlMs = if (seriesId == null) SLUG_WITHOUT_SERIES_TTL_MS else SLUG_TO_SERIES_TTL_MS,
+        )
+    }
+
+    // Skips the metadata read window on purpose: a favorite may have changed seconds ago.
+    private suspend fun fetchDetailLive(slug: String): MangaDetailDto? {
+        val http = favoritesRequest("/manga/${slug.pathSegment()}")
+        if (http.status == 404) return null
+        if (http.status != 200) throw M3PluginException("M3 fetch failed: HTTP ${http.status}")
+        return m3Json.decodeFromString<MangaDetailDto>(http.body)
+    }
+
+    // An IOException goes out as it is: it is what makes ExternalMetadataServer try another URL.
+    private suspend fun favoritesRequest(
+        path: String,
+        method: String = "GET",
+        body: String? = null,
+    ): HttpResult =
+        requestTool
+            .request(url = "$baseUrl$API_V1$path", method = method, body = body)
+            .getOrElse { throw if (it is IOException) it else M3PluginException("M3 favorites failed: ${it.message}") }
 
     // The body of a 200, or null for a 404 when [allow404]. Any other outcome throws.
     private suspend fun get(

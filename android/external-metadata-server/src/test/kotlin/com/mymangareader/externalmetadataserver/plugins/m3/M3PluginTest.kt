@@ -4,6 +4,7 @@ import com.mymangareader.cache.Cache
 import com.mymangareader.core.database.CacheDao
 import com.mymangareader.core.database.CacheEntity
 import com.mymangareader.core.database.CacheKeyRef
+import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataFavorite
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataSeriesRef
 import com.mymangareader.tools.network.RequestTool
 import kotlinx.coroutines.test.runTest
@@ -102,6 +103,7 @@ class M3PluginTest {
     // responses are consumed in is not the order they were queued in.
     private val routes = mutableMapOf<String, MockResponse>()
     private val requested = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val putBodies = java.util.Collections.synchronizedList(mutableListOf<String>())
 
     @Before
     fun setUp() {
@@ -110,6 +112,7 @@ class M3PluginTest {
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     requested += request.path.orEmpty()
+                    if (request.method == "PUT") putBodies += request.body.readUtf8()
                     return routes[request.path] ?: MockResponse().setResponseCode(404).setBody("""{"detail":"Not Found"}""")
                 }
             }
@@ -157,7 +160,7 @@ class M3PluginTest {
     fun `exposes stable identity fields`() {
         assertEquals("m3", plugin.id)
         assertEquals("My Mangá Manager", plugin.displayName)
-        assertEquals("1.1.0", plugin.version)
+        assertEquals("1.2.0", plugin.version)
     }
 
     @Test
@@ -566,5 +569,128 @@ class M3PluginTest {
 
             // by-id 116 (404) + search + slug, then by-id 999 (404); the search and slug are reused.
             assertEquals(4, server.requestCount)
+        }
+
+    // ── favorites ─────────────────────────────────────────────────────────
+
+    private val christmas6pm = 1_798_221_600_000L // 2026-12-25T18:00:00Z
+
+    private fun knownById() = route("/api/v1/manga/by-id/kavita/116", """{"slug":"some-manga","title":"Some Manga"}""")
+
+    @Test
+    fun `favorites list translates each slug into the content provider's id, dates included`() =
+        runTest {
+            route(
+                "/api/v1/favorites",
+                """{"items":[
+                    {"slug":"some-manga","is_favorite":true,"changed_at":"2026-12-25T18:00:00Z"},
+                    {"slug":"undated","is_favorite":false}]}""",
+            )
+            route("/api/v1/manga/some-manga", detailBody)
+            route("/api/v1/manga/undated", """{"slug":"undated","title":"U","external_ids":[{"provider":"kavita","external_id":"7"}]}""")
+
+            val favorites = plugin.favorites.list("kavita")
+
+            assertEquals(
+                listOf(
+                    ExternalMetadataFavorite("116", isFavorite = true, changedAtEpochMs = christmas6pm),
+                    ExternalMetadataFavorite("7", isFavorite = false, changedAtEpochMs = null),
+                ),
+                favorites,
+            )
+        }
+
+    @Test
+    fun `favorites list looks a slug up only once, and leaves out series this provider does not have`() =
+        runTest {
+            route("/api/v1/favorites", """{"items":[{"slug":"some-manga","is_favorite":true},{"slug":"elsewhere","is_favorite":true}]}""")
+            route("/api/v1/manga/some-manga", detailBody)
+            route("/api/v1/manga/elsewhere", """{"slug":"elsewhere","title":"E"}""")
+
+            plugin.favorites.list("kavita")
+            val again = plugin.favorites.list("kavita")
+
+            assertEquals(listOf("116"), again.map { it.seriesId })
+            assertEquals(1, requested.count { it == "/api/v1/manga/some-manga" })
+            assertEquals(1, requested.count { it == "/api/v1/manga/elsewhere" })
+        }
+
+    @Test
+    fun `favorites list survives one series that cannot be looked up`() =
+        runTest {
+            route("/api/v1/favorites", """{"items":[{"slug":"broken","is_favorite":true},{"slug":"some-manga","is_favorite":true}]}""")
+            route("/api/v1/manga/broken", "", status = 500)
+            route("/api/v1/manga/some-manga", detailBody)
+
+            assertEquals(listOf("116"), plugin.favorites.list("kavita").map { it.seriesId })
+        }
+
+    @Test
+    fun `favorites list fails when the route fails, instead of answering empty`() =
+        runTest {
+            route("/api/v1/favorites", "", status = 500)
+
+            assertFailsWith<M3PluginException> { plugin.favorites.list("kavita") }
+        }
+
+    @Test
+    fun `favorites set sends the change with its own date and returns what is in force`() =
+        runTest {
+            knownById()
+            route(
+                "/api/v1/manga/some-manga/favorite",
+                """{"slug":"some-manga","is_favorite":false,"changed_at":"2026-12-25T18:00:00Z"}""",
+            )
+
+            val answer = plugin.favorites.set(ref(), isFavorite = true, changedAtEpochMs = christmas6pm - 1000)
+
+            assertEquals(listOf("""{"favorite":true,"changed_at":"2026-12-25T17:59:59Z"}"""), putBodies)
+            assertEquals(ExternalMetadataFavorite("116", isFavorite = false, changedAtEpochMs = christmas6pm), answer)
+        }
+
+    @Test
+    fun `favorites set finds by title a series M3 has no id for, and the list then recognizes it`() =
+        runTest {
+            route("/api/v1/mangas?q=Some+Manga&limit=20", searchBody("some-manga" to "Some Manga"))
+            route("/api/v1/manga/some-manga", """{"slug":"some-manga","title":"Some Manga"}""")
+            route("/api/v1/manga/some-manga/favorite", """{"slug":"some-manga","is_favorite":true}""")
+            route("/api/v1/favorites", """{"items":[{"slug":"some-manga","is_favorite":true}]}""")
+
+            plugin.favorites.set(ref(), isFavorite = true, changedAtEpochMs = 1)
+
+            assertEquals(listOf("116"), plugin.favorites.list("kavita").map { it.seriesId })
+        }
+
+    @Test
+    fun `favorites set answers null for a series M3 does not know, and throws on a refusal`() =
+        runTest {
+            assertNull(plugin.favorites.set(ref(name = ""), isFavorite = true, changedAtEpochMs = 1))
+
+            knownById()
+            val fresh = M3Plugin(baseUrl, RequestTool(OkHttpClient()), Cache(FakeCacheDao()))
+            assertNull(fresh.favorites.set(ref(), isFavorite = true, changedAtEpochMs = 1)) // 404: in the trash
+
+            route("/api/v1/manga/some-manga/favorite", """{"code":"validation_failed"}""", status = 422)
+            assertFailsWith<M3PluginException> { fresh.favorites.set(ref(), isFavorite = true, changedAtEpochMs = 1) }
+        }
+
+    @Test
+    fun `favorites get asks live every time`() =
+        runTest {
+            knownById()
+            route("/api/v1/manga/some-manga", """{"slug":"some-manga","title":"Some Manga","is_favorite":true}""")
+            assertEquals(true, plugin.favorites.get(ref())?.isFavorite)
+
+            route("/api/v1/manga/some-manga", """{"slug":"some-manga","title":"Some Manga","is_favorite":false}""")
+            assertEquals(false, plugin.favorites.get(ref())?.isFavorite)
+            assertNull(plugin.favorites.get(ref(id = "404", name = "")))
+        }
+
+    @Test
+    fun `favorites let a connection failure through as an IOException, so another url can be tried`() =
+        runTest {
+            server.shutdown()
+
+            assertFailsWith<java.io.IOException> { plugin.favorites.list("kavita") }
         }
 }

@@ -13,6 +13,7 @@ import com.mymangareader.core.database.ServerGroupEntity
 import com.mymangareader.core.database.ServerUrlDao
 import com.mymangareader.core.database.ServerUrlEntity
 import com.mymangareader.externalmetadataserver.plugins.CredentialField
+import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataFavorite
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataMatch
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataPlugin
 import com.mymangareader.externalmetadataserver.plugins.ExternalMetadataPluginRegistration
@@ -243,6 +244,8 @@ private class FakePlugin(
 
             override fun getSession(): String? = null
         }
+
+    override var favorites: ExternalMetadataPlugin.Favorites? = null
 
     var lastFetchMatchesSeries: List<ExternalMetadataSeriesRef>? = null
     var lastFetchMatchSeries: ExternalMetadataSeriesRef? = null
@@ -1137,6 +1140,75 @@ class ExternalMetadataServerTest {
             val response = server.matches.sync(listOf(ExternalMetadataSeriesRef("1", "kavita", "Series 1")), kavitaServer)
 
             assertEquals(listOf("1"), response.data.map { it?.seriesId })
+        }
+
+    // ── favorites ────────────────────────────────────────────────────────────
+
+    private fun favoritesServer(favorites: ExternalMetadataPlugin.Favorites?) =
+        ExternalMetadataServer(
+            groupDao,
+            urlDao,
+            mapOf("fake" to fakeRegistration(onFactory = { _, _, _, plugin -> plugin.favorites = favorites })),
+            FakeUrlSelector(baseUrl),
+            RequestTool(OkHttpClient()),
+            Cache(FakeCacheDao()),
+        )
+
+    private suspend fun ExternalMetadataServer.withGroup() =
+        also {
+            val group = groups.add(NewExternalMetadataGroup("My M3", "fake", "{}", "/health"))
+            group(group.id).addUrl(NewExternalMetadataUrl(baseUrl, 5000, 0))
+        }
+
+    @Test
+    fun `favorites reach the plugin, and a dead url is retried`() =
+        runTest {
+            var failNext = true
+            val stored = mutableMapOf("1" to ExternalMetadataFavorite("1", isFavorite = true, changedAtEpochMs = 5))
+            val target =
+                favoritesServer(
+                    object : ExternalMetadataPlugin.Favorites {
+                        override suspend fun list(providerId: String): List<ExternalMetadataFavorite> {
+                            if (failNext) {
+                                failNext = false
+                                throw IOException("connection refused")
+                            }
+                            return stored.values.toList()
+                        }
+
+                        override suspend fun get(series: ExternalMetadataSeriesRef) = stored[series.id]
+
+                        override suspend fun set(
+                            series: ExternalMetadataSeriesRef,
+                            isFavorite: Boolean,
+                            changedAtEpochMs: Long,
+                        ) = ExternalMetadataFavorite(series.id, isFavorite, changedAtEpochMs).also { stored[series.id] = it }
+                    },
+                ).withGroup()
+            val ref = ExternalMetadataSeriesRef("1", "kavita", "Series 1")
+
+            assertEquals(listOf("1"), target.favorites.list("kavita", kavitaServer).data.map { it.seriesId })
+            assertEquals(false, target.favorites.set(ref, false, 9, kavitaServer).data?.isFavorite)
+            assertEquals(9L, target.favorites.get(ref, kavitaServer).data?.changedAtEpochMs)
+        }
+
+    @Test
+    fun `a provider without favorites knows no series`() =
+        runTest {
+            val target = favoritesServer(null).withGroup()
+            val ref = ExternalMetadataSeriesRef("1", "kavita", "Series 1")
+
+            assertEquals(emptyList<ExternalMetadataFavorite>(), target.favorites.list("kavita", kavitaServer).data)
+            assertEquals(null, target.favorites.get(ref, kavitaServer).data)
+            assertEquals(null, target.favorites.set(ref, true, 1, kavitaServer).data)
+        }
+
+    @Test
+    fun `favorites refuse to run without knowing the content provider`() =
+        runTest {
+            val target = favoritesServer(null).withGroup()
+
+            assertFailsWith<ExternalMetadataServerException> { target.favorites.list("", kavitaServer) }
         }
 
     // ── network retry (in-group, withUrlRetry) ────────────────────────────────

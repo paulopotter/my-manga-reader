@@ -72,6 +72,14 @@ data class ExternalMetadataMatch(
     val externalIds: ExternalMetadataExternalIds? = null,
 )
 
+// One series' favorite state on the provider. [changedAtEpochMs] is null when the provider states no
+// date — normal for a series that was never favorited.
+data class ExternalMetadataFavorite(
+    val seriesId: String,
+    val isFavorite: Boolean,
+    val changedAtEpochMs: Long?,
+)
+
 /**
  * Describes one credential field an [ExternalMetadataPluginRegistration] needs from the user —
  * same shape/purpose as `CredentialField` in `:server`. [personalBff] declares an empty list
@@ -131,6 +139,11 @@ interface ExternalMetadataPlugin {
 
     suspend fun fetchMatch(series: ExternalMetadataSeriesRef): ExternalMetadataMatch?
 
+    // Optional capability, same shape as ServerPlugin.categories: a provider that does not store
+    // favorites leaves this null and the feature simply does not exist for it.
+    val favorites: Favorites?
+        get() = null
+
     companion object {
         // Same convention as ServerPlugin.DEFAULT_READ_PROTECTION_WINDOW_MS — a plugin
         // implementation MAY memoize a read for up to this long when it would otherwise re-fetch
@@ -138,6 +151,26 @@ interface ExternalMetadataPlugin {
         // and the listing is the fallback). Never a real cache (no persistence, no cross-instance
         // sharing), just a guard against redundant full-listing requests fired back-to-back.
         const val DEFAULT_READ_PROTECTION_WINDOW_MS = 3_000L
+    }
+
+    // Speaks in the CONTENT provider's series ids; whatever handle this provider uses for a series
+    // stays inside its plugin.
+    interface Favorites {
+        // Every series ever favorited there that exists on content provider [providerId], including
+        // the ones unfavorited since. A series missing from the answer was never favorited OR could
+        // not be tied to an id — [get] tells the two apart.
+        suspend fun list(providerId: String): List<ExternalMetadataFavorite>
+
+        // Always asked live. null = the provider does not know this series.
+        suspend fun get(series: ExternalMetadataSeriesRef): ExternalMetadataFavorite?
+
+        // Newest change wins on the provider's side, so the answer is what is in force there now and
+        // may differ from what was sent. Safe to repeat with the same date. null = unknown series.
+        suspend fun set(
+            series: ExternalMetadataSeriesRef,
+            isFavorite: Boolean,
+            changedAtEpochMs: Long,
+        ): ExternalMetadataFavorite?
     }
 
     // Same shape as ServerPlugin.Auth — kept identical even though M3 (today's only provider)
