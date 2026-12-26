@@ -41,6 +41,20 @@ private class FakeFollowedDao(
     override suspend fun follow(entity: FollowedSeriesEntity) = Unit
 
     override suspend fun unfollow(seriesId: String) = Unit
+
+    override suspend fun getAll(): List<FollowedSeriesEntity> = emptyList()
+
+    override suspend fun confirmSynced(
+        seriesId: String,
+        expectedFollowedAtMs: Long,
+        followedAtMs: Long,
+        syncedAtMs: Long,
+    ): Int = 0
+
+    override suspend fun unfollowIfUnchanged(
+        seriesId: String,
+        expectedFollowedAtMs: Long,
+    ): Int = 0
 }
 
 class CacheRetentionTest {

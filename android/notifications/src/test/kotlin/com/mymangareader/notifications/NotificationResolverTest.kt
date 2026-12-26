@@ -45,6 +45,20 @@ private class FakeFollowedSeriesDao : FollowedSeriesDao {
     override suspend fun unfollow(seriesId: String) {
         ids -= seriesId
     }
+
+    override suspend fun getAll(): List<FollowedSeriesEntity> = emptyList()
+
+    override suspend fun confirmSynced(
+        seriesId: String,
+        expectedFollowedAtMs: Long,
+        followedAtMs: Long,
+        syncedAtMs: Long,
+    ): Int = 0
+
+    override suspend fun unfollowIfUnchanged(
+        seriesId: String,
+        expectedFollowedAtMs: Long,
+    ): Int = 0
 }
 
 // FakePreferenceDao lives in NotificationTestFakes.kt, shared across this module's tests.

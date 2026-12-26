@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NotificationUrlEntity::class,
         NotificationHistoryEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -173,5 +173,7 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_17_16 = com.mymangareader.core.database.migrations.Migration_17_16
         val MIGRATION_17_18 = com.mymangareader.core.database.migrations.Migration_17_18
         val MIGRATION_18_17 = com.mymangareader.core.database.migrations.Migration_18_17
+        val MIGRATION_18_19 = com.mymangareader.core.database.migrations.Migration_18_19
+        val MIGRATION_19_18 = com.mymangareader.core.database.migrations.Migration_19_18
     }
 }
