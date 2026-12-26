@@ -10,6 +10,33 @@ Kotlin and RN bundle versions follow Semantic Versioning independently.
 
 ## [Unreleased]
 
+## [[2026.12.26.1536](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.26.1536)] - 2026-12-26
+
+Seus favoritos agora são sincronizados automaticamente com o servidor e funcionam perfeitamente mesmo sem internet. / Your favorites now sync automatically with the server and work seamlessly even without an internet connection.
+
+
+### **Backend** - `1.12.0`
+
+**[pt-BR]**
+- O servidor de metadados agora lista, consulta e grava favoritos de forma opcional
+- O banco de dados local armazena os favoritos confirmados pelo servidor sem perder os registros existentes
+
+**[en]**
+- The metadata server now optionally lists, queries, and saves favorites
+- The local database stores favorites confirmed by the server without losing existing records
+
+### **Frontend** - `1.13.0`
+
+**[pt-BR]**
+- Favoritos sincronizados com o servidor de metadados priorizando a mudança mais recente, mantendo o acesso offline no dispositivo
+- Sincronização automática ao abrir o app, ao retornar a ele ou ao puxar para atualizar, com reenvio posterior de falhas mantendo a data original
+- A estrela na tela da série, na Home e na aba de favoritos responde instantaneamente a alterações feitas em outro aparelho
+
+**[en]**
+- Favorites synchronized with the metadata server prioritizing the most recent change, preserving offline access on the device
+- Automatic sync upon opening the app, returning to it, or pulling to refresh, with failed requests retried later while keeping the original date
+- The star icon on the series screen, Home, and favorites tab instantly reflects changes made from another device
+
 ## [[2026.12.01.0246](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.01.0246)] - 2026-12-01
 
 As obras com novos capítulos agora aparecem instantaneamente na sua lista de leitura e o sistema de notificações foi corrigido para funcionar de forma mais estável. / Titles with new chapters now appear instantly in your reading list and the notification system was fixed to work more reliably.
