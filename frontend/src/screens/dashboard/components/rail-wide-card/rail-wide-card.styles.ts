@@ -40,6 +40,8 @@ export const railWideCardStyles = createStyles(({ colors, text, spacing, radius 
   },
   badgeText: { color: colors.text.button.primary, fontSize: text.size[1], fontWeight: text.weight.bold },
   footer: { flexDirection: 'row', alignItems: 'center', gap: spacing[4] },
+  // Takes the bar's place when there is none, keeping the play icon at the end.
+  footerSpace: { flex: 1 },
   progressBar: {
     flex: 1,
     height: 4,

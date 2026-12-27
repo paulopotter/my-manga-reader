@@ -17,6 +17,8 @@ export interface RailWideCardProps {
   progressFraction?: number;
   // "45% lido", beside the bar.
   progressLabel?: string;
+  // false → no bar at all, not even the empty one. Default true.
+  showProgress?: boolean;
   blurred?: boolean;
   // "Novel" / "PDF".
   badge?: string;
@@ -32,6 +34,7 @@ export const RailWideCard = React.memo(function RailWideCard({
   caption,
   progressFraction,
   progressLabel,
+  showProgress = true,
   blurred,
   badge,
   onPress,
@@ -64,7 +67,9 @@ export const RailWideCard = React.memo(function RailWideCard({
           )}
         </View>
         <View style={styles.footer}>
-          {progressFraction != null ? (
+          {!showProgress ? (
+            <View style={styles.footerSpace} />
+          ) : progressFraction != null ? (
             <>
               <View style={styles.progressBar} testID="rail-wide-card-progress">
                 <View style={[styles.progressFill, { width: `${Math.round(progressFraction * 100)}%` }]} />
@@ -72,7 +77,7 @@ export const RailWideCard = React.memo(function RailWideCard({
               {progressLabel != null && <Text style={styles.progressLabel}>{progressLabel}</Text>}
             </>
           ) : (
-            <View style={styles.progressBar} />
+            <View style={styles.progressBar} testID="rail-wide-card-empty-progress" />
           )}
           <Play size={icon.size[5]} color={colors.icon.primary} />
         </View>

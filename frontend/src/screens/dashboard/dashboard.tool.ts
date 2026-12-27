@@ -359,7 +359,9 @@ export const DashboardTool = {
 
   // In the same order as "continue reading" (see orderByProgress), with no limit of days. A series whose
   // digest (`digests`, by id) has not arrived is placed by its last read date alone; one whose digest
-  // says nothing is left to read is dropped.
+  // says nothing is left to read is dropped. The tile is the one of "continue reading" (it opens the
+  // chapter the reader stopped at) without the progress; until the digest arrives there is no chapter to
+  // open, so it says none and opens the series.
   unfinished({
     series,
     exclude,
@@ -380,12 +382,9 @@ export const DashboardTool = {
       return digest == null || digest.resumePoint != null;
     });
     return orderByProgress({ series: pool, digests }).slice(0, limit).map(s => {
-      const fraction = clamp01(s.pages!.read / s.pages!.total);
-      return {
-        ...baseItem({ serie: s, t }),
-        caption: t.dashboardPercentRead.replace('{0}', String(Math.round(fraction * 100))),
-        progressFraction: fraction > 0 ? fraction : undefined,
-      };
+      const digest = digests.get(s.id);
+      const resumed = digest ? DashboardTool.continueItem({ serie: digest, t }) : null;
+      return { ...baseItem({ serie: s, t }), chapterId: resumed?.chapterId, caption: resumed?.caption };
     });
   },
 

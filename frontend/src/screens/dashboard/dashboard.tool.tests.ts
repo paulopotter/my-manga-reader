@@ -339,7 +339,22 @@ describe('DashboardTool.unfinished', () => {
     ];
     const items = DashboardTool.unfinished({ series, exclude: new Set(), limit: 5, t });
     expect(items.map(i => i.seriesId)).toEqual(['recent', 'old']);
-    expect(items[0]).toMatchObject({ caption: '50% read', progressFraction: 0.5 });
+    // No digest yet: no chapter to name or open.
+    expect(items[0].chapterId).toBeUndefined();
+    expect(items[0].caption).toBeUndefined();
+  });
+
+  it('names and opens the chapter the reader stopped at once the digest is in, with no progress', () => {
+    const row = serie({ id: 's', pages: { read: 5, total: 10 }, lastUpdatesUTC: { readDate: NOW - HOUR } });
+    const digest = serie({
+      id: 's',
+      chapters: [{ id: 'c12', number: 12, pages: { count: 10, readCount: 4 } }] as unknown as Serie['chapters'],
+      resumePoint: { stoppedAtChapterId: 'c12', stoppedAtChapterIndex: 0, status: 'IN_PROGRESS' },
+    });
+    const [item] = DashboardTool.unfinished({ series: [row], exclude: new Set(), limit: 5, digests: new Map([['s', digest]]), t });
+    expect(item).toMatchObject({ seriesId: 's', chapterId: 'c12', caption: 'Ch. 12' });
+    expect(item.progressFraction).toBeUndefined();
+    expect(item.progressLabel).toBeUndefined();
   });
 
   it('leaves out what is excluded and respects the limit', () => {

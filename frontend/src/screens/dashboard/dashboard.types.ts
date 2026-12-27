@@ -9,7 +9,7 @@ export interface LocalProgress {
 // One tile in a rail. Labels are already localized — the tile is a dumb component.
 export interface DashboardItem {
   seriesId: string;
-  // Present only on "continue reading": the tile opens the reader straight on this chapter.
+  // On "continue reading" and "not finished yet": the tile opens the reader straight on this chapter.
   chapterId?: string;
   name: string;
   coverUrl: string;

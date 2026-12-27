@@ -21,6 +21,7 @@ Kotlin and RN bundle versions follow Semantic Versioning independently.
 - feat: opção "Notificar só quando chegar o próximo capítulo que vou ler" nas configurações de notificações, ligada por padrão
 - feat: "Continuar lendo" mostra só obras lidas nos últimos 30 dias, com as que estão em dia primeiro e depois as lidas mais recentemente
 - feat: "Ainda não terminei" segue a mesma ordem, sem limite de dias, e recebe as obras que não couberam em "Continuar lendo"
+- feat: "Ainda não terminei" usa o mesmo cartão largo de "Continuar lendo", e o toque abre direto o capítulo em que a leitura parou
 
 ## [[2026.12.26.1536](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.26.1536)] - 2026-12-26
 

@@ -19,12 +19,14 @@ export interface RailProps {
   loading?: boolean;
   // 'wide' for a rail whose taps go straight into the content, 'cover' (default) for one that opens the series.
   variant?: 'cover' | 'wide';
+  // Whether a wide tile has a progress bar (default). A cover tile draws one only when it has a value.
+  showProgress?: boolean;
 }
 
 const PLACEHOLDER_TILES = [0, 1, 2];
 const PLACEHOLDER_WIDE_TILES = [0, 1];
 
-export function Rail({ title, items, onPressItem, onLongPressItem, loading = false, variant = 'cover' }: RailProps) {
+export function Rail({ title, items, onPressItem, onLongPressItem, loading = false, variant = 'cover', showProgress = true }: RailProps) {
   const wide = variant === 'wide';
   const styles = useStyles(railStyles);
   if (items.length === 0 && !loading) {return null;}
@@ -59,6 +61,7 @@ export function Rail({ title, items, onPressItem, onLongPressItem, loading = fal
                 caption={item.caption}
                 progressFraction={item.progressFraction}
                 progressLabel={item.progressLabel}
+                showProgress={showProgress}
                 blurred={item.blurred}
                 badge={item.badge}
                 onPress={() => onPressItem(item)}

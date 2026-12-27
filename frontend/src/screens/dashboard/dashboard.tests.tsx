@@ -59,6 +59,22 @@ describe('DashboardScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith(Routes.SERIES_DETAIL, { seriesId: 's2', origin: 'DASHBOARD' });
   });
 
+  it('opens the reader on the chapter of a "not finished yet" tile, drawn wide and without a bar', async () => {
+    mockState = { ...mockState, data: { ...data, continueReading: [], unfinished: [{ seriesId: 'u', chapterId: 'c9', name: 'Unfinished', coverUrl: 'c', caption: 'Ch. 9' }] } };
+    const { findByText, getByTestId, queryByTestId } = renderScreen();
+    fireEvent.press(await findByText('Unfinished'));
+    expect(mockNavigate).toHaveBeenCalledWith(Routes.READER, { seriesId: 'u', chapterId: 'c9', origin: 'DASHBOARD' });
+    expect(getByTestId('rail-wide-card')).toBeTruthy();
+    expect(queryByTestId('rail-wide-card-empty-progress')).toBeNull();
+  });
+
+  it('opens the series from a "not finished yet" tile whose chapter is not known yet', async () => {
+    mockState = { ...mockState, data: { ...data, unfinished: [{ seriesId: 'u', name: 'Unfinished', coverUrl: 'c' }] } };
+    const { findByText } = renderScreen();
+    fireEvent.press(await findByText('Unfinished'));
+    expect(mockNavigate).toHaveBeenCalledWith(Routes.SERIES_DETAIL, { seriesId: 'u', origin: 'DASHBOARD' });
+  });
+
   describe('holding a tile of "continue reading" or "not finished yet"', () => {
     it('opens a menu naming the series, with go-to-series and hide', async () => {
       const { findByText, getByText, getAllByText, queryByText } = renderScreen();

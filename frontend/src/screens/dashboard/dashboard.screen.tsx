@@ -14,7 +14,7 @@ import { dashboardStyles } from './dashboard.styles';
 import type { DashboardItem } from './dashboard.types';
 
 // dashboard.screen.tsx — render + navigation only. Rails come from useDashboard; a tile on
-// "continue reading" opens the reader on its chapter, any other opens the series. Holding a tile of
+// "continue reading" or "not finished yet" opens the reader on its chapter, any other opens the series. Holding a tile of
 // "continue reading" or "not finished yet" offers to go to the series or to hide it from those rails
 // until it is read again — after one more confirmation.
 export function DashboardScreen() {
@@ -92,7 +92,14 @@ export function DashboardScreen() {
         onLongPressItem={setMenuItem}
       />
       <Rail title={t.dashboardFollowedUpdated} items={data.followedUpdated} loading={followedLoading} onPressItem={open} />
-      <Rail title={t.dashboardUnfinished} items={data.unfinished} onPressItem={open} onLongPressItem={setMenuItem} />
+      <Rail
+        title={t.dashboardUnfinished}
+        items={data.unfinished}
+        variant="wide"
+        showProgress={false}
+        onPressItem={open}
+        onLongPressItem={setMenuItem}
+      />
       <Rail title={t.dashboardRecentlyUpdated} items={data.recentlyUpdated} onPressItem={open} />
       <Rail title={t.dashboardRecentlyAdded} items={data.recentlyAdded} onPressItem={open} />
       <ActionDialog

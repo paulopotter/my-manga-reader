@@ -21,6 +21,15 @@ describe('RailWideCard', () => {
     expect(queryByText(/lido/)).toBeNull();
   });
 
+  it('draws no bar at all, not even the empty one, when told not to', () => {
+    const { queryByTestId, queryByText, rerender } = render(<RailWideCard {...base} progressFraction={0.45} progressLabel="45% lido" showProgress={false} />);
+    expect(queryByTestId('rail-wide-card-progress')).toBeNull();
+    expect(queryByTestId('rail-wide-card-empty-progress')).toBeNull();
+    expect(queryByText('45% lido')).toBeNull();
+    rerender(<RailWideCard {...base} />);
+    expect(queryByTestId('rail-wide-card-empty-progress')).toBeTruthy();
+  });
+
   it('badges a novel beside the caption, and only then', () => {
     const { getByText, queryByTestId, rerender } = render(<RailWideCard {...base} badge="Novel" />);
     expect(getByText('Novel')).toBeTruthy();
