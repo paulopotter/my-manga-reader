@@ -1563,6 +1563,20 @@ class SerialsDigestTest {
         }
 
     @Test
+    fun `a snapshot from when the last read date was in the server's local time is not served`() =
+        runTest {
+            activateGroup()
+            plugin.serialsListResult = Result.success(listOf(fakePluginSerial("s1")))
+            buildSerialsDigest(server, cache)
+
+            writeSerialsSnapshot(cache, readSerialsSnapshot(cache)!!.copy(schema = 2))
+
+            assertNull(readSerialsSnapshot(cache))
+            buildSerialsDigest(server, cache)
+            assertEquals(2, plugin.serialsListCallCount)
+        }
+
+    @Test
     fun `an empty list is not remembered`() =
         runTest {
             activateGroup()

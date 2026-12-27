@@ -28,7 +28,9 @@ private const val SERIALS_SNAPSHOT_ROW_TTL_MS = 30L * 24 * 60 * 60 * 1000
 // Bumped whenever a field is added to what a list row carries: a snapshot written before it lacks that
 // field for every series, and would keep serving rows without it until its TTL ran out (the "novel"
 // badge, for one, would not show for minutes after an update). One of an older version is not served.
-internal const val SERIALS_SNAPSHOT_SCHEMA = 2
+// Also bumped when a field changes meaning: 3 = the last read date is real UTC, no longer the server's
+// local time.
+internal const val SERIALS_SNAPSHOT_SCHEMA = 3
 
 @Serializable
 internal data class SerialsSnapshot(

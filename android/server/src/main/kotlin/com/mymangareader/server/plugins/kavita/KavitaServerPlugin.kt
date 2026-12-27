@@ -13,11 +13,11 @@ import com.mymangareader.server.plugins.PluginSeriesMetadata
 import com.mymangareader.server.plugins.ServerPlugin
 import com.mymangareader.server.plugins.ServerPluginRegistration
 import com.mymangareader.server.plugins.kavita.auth.KavitaAuth
-import com.mymangareader.server.plugins.kavita.chapter.KavitaChapter
-import com.mymangareader.server.plugins.kavita.chapter.KavitaChapterDto
-import com.mymangareader.server.plugins.kavita.category.KavitaCategory
 import com.mymangareader.server.plugins.kavita.book.KavitaBook
 import com.mymangareader.server.plugins.kavita.book.KavitaBookTocItemDto
+import com.mymangareader.server.plugins.kavita.category.KavitaCategory
+import com.mymangareader.server.plugins.kavita.chapter.KavitaChapter
+import com.mymangareader.server.plugins.kavita.chapter.KavitaChapterDto
 import com.mymangareader.server.plugins.kavita.chapter.KavitaVolumeDto
 import com.mymangareader.server.plugins.kavita.series.KavitaGenreDto
 import com.mymangareader.server.plugins.kavita.series.KavitaSeries
@@ -25,6 +25,7 @@ import com.mymangareader.server.plugins.kavita.series.KavitaSeriesDto
 import com.mymangareader.server.plugins.kavita.series.KavitaSeriesMetadataDto
 import com.mymangareader.server.plugins.kavita.series.KavitaTagDto
 import com.mymangareader.tools.datetime.ensureIsoUtc
+import com.mymangareader.tools.datetime.parseIsoUtcToEpochMs
 import com.mymangareader.tools.network.RequestTool
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -32,6 +33,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.Instant
 
 class KavitaServerPluginException(
     message: String,
@@ -374,6 +376,31 @@ class KavitaServerPlugin(
 // name is Vital (SeriesContract) — a series with no name isn't a usable result at all, so a
 // missing name throws here rather than silently defaulting, letting buildSeriesDigest turn it
 // into a SeriesDigest.Failure the same way any other thrown exception does.
+private const val QUARTER_HOUR_MS = 15 * 60 * 1000L
+private const val MAX_ZONE_OFFSET_MS = 14 * 60 * 60 * 1000L
+
+// Kavita sends latestReadDate in the SERVER's local time, with no zone and no Utc twin. The date a
+// chapter was last added does come both ways, written in the same instant, so the difference between the
+// two is the server's offset (rounded to a quarter of an hour, the finest any zone uses). Without a
+// usable pair the date is taken as UTC, as it always was.
+private fun KavitaSeriesDto.latestReadDateAsUtc(): String? {
+    val iso = ensureIsoUtc(latestReadDate)
+    val alreadyZoned = iso == latestReadDate?.trim()
+    val readAtMs = parseIsoUtcToEpochMs(iso)?.takeIf { it > 0 }
+    val offsetMs = serverOffsetMs()
+    if (alreadyZoned || readAtMs == null || offsetMs == 0L) return iso
+    return Instant
+        .ofEpochMilli(readAtMs - offsetMs)
+        .toString()
+}
+
+private fun KavitaSeriesDto.serverOffsetMs(): Long {
+    val local = parseIsoUtcToEpochMs(lastChapterAdded) ?: return 0
+    val utc = parseIsoUtcToEpochMs(lastChapterAddedUtc) ?: return 0
+    val offset = Math.round((local - utc).toDouble() / QUARTER_HOUR_MS) * QUARTER_HOUR_MS
+    return if (offset in -MAX_ZONE_OFFSET_MS..MAX_ZONE_OFFSET_MS) offset else 0
+}
+
 private fun KavitaSeriesDto.toPluginSerial(coverUrl: String) =
     PluginSerial(
         id = id.toString(),
@@ -387,7 +414,7 @@ private fun KavitaSeriesDto.toPluginSerial(coverUrl: String) =
         // (add the Z, clamp the fraction) so the RN side can parse it; the app converts to epoch ms.
         lastFolderScannedUtc = ensureIsoUtc(lastFolderScanned),
         lastChapterAddedUtc = ensureIsoUtc(lastChapterAddedUtc),
-        latestReadDateUtc = ensureIsoUtc(latestReadDate),
+        latestReadDateUtc = latestReadDateAsUtc(),
         originalName = originalName,
         localizedName = localizedName,
         sortName = sortName,

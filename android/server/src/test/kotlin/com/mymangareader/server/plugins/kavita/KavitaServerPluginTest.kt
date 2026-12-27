@@ -216,6 +216,42 @@ class KavitaServerPluginTest {
         }
 
     @Test
+    fun `serials list converts the last read date from the server's local time to UTC`() =
+        runTest {
+            fun row(
+                id: Int,
+                read: String,
+                added: String,
+                addedUtc: String,
+            ) = """{"id":$id,"name":"S$id","pages":1,"pagesRead":1,"latestReadDate":"$read","lastChapterAdded":"$added","lastChapterAddedUtc":"$addedUtc"}"""
+            val rows =
+                listOf(
+                    // Brasília: the pair is a few ms apart from an exact 3 h.
+                    row(1, "2026-12-27T09:35:03.345", "2026-12-26T18:12:02.517", "2026-12-26T21:12:02.519"),
+                    // A server that runs in UTC.
+                    row(2, "2026-12-27T09:35:03.345", "2026-12-26T21:12:02.519", "2026-12-26T21:12:02.519"),
+                    // Only one of the pair is a real date.
+                    row(3, "2026-12-27T09:35:03.345", "2026-12-26T21:12:02.519", "0001-01-01T00:00:00"),
+                    // Already carries its zone.
+                    row(4, "2026-12-27T09:35:03.345Z", "2026-12-26T18:12:02.517", "2026-12-26T21:12:02.519"),
+                    // Never read.
+                    row(5, "0001-01-01T00:00:00", "2026-12-26T18:12:02.517", "2026-12-26T21:12:02.519"),
+                )
+            server.enqueue(MockResponse().setResponseCode(200).setBody(rows.joinToString(",", "[", "]")))
+
+            assertEquals(
+                listOf(
+                    "2026-12-27T12:35:03.345Z",
+                    "2026-12-27T09:35:03.345Z",
+                    "2026-12-27T09:35:03.345Z",
+                    "2026-12-27T09:35:03.345Z",
+                    "0001-01-01T00:00:00.000Z",
+                ),
+                plugin.serials.list().map { it.latestReadDateUtc },
+            )
+        }
+
+    @Test
     fun `serials list maps the series' file format`() =
         runTest {
             server.enqueue(
