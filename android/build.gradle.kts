@@ -56,7 +56,7 @@ kover {
         total {
             html { onCheck = false }
             xml  { onCheck = false }
-            // COVERAGE_FLOOR_KOTLIN=85 — bump this value whenever coverage improves.
+            // COVERAGE_FLOOR_KOTLIN=86 — bump this value whenever coverage improves.
             // Bumped from 78 (Task 028): deleting the untested LibraryModule, KavitaSeriesFeature.
             // listSeries()/resolveProgress(), BffFeature.syncBff() and the SplashSyncCoordinator
             // work loop removed a large block of uncovered lines, lifting the measured value to
@@ -69,10 +69,12 @@ kover {
             // coverage, lifting the measured value to ~84.37%.
             // Bumped from 84 (Plan 029 Task 001): the per-page zoom's gesture rules and a Robolectric
             // pass through the real list lifted the measured value to ~85.2%.
+            // Bumped from 85: tests for the next-chapter notifications and the last read date in UTC, with
+            // the measured value at ~86.4%.
             verify {
                 rule("Kotlin line coverage floor") {
                     bound {
-                        minValue = 85
+                        minValue = 86
                         coverageUnits = kotlinx.kover.gradle.plugin.dsl.CoverageUnit.LINE
                         aggregationForGroup = kotlinx.kover.gradle.plugin.dsl.AggregationType.COVERED_PERCENTAGE
                     }

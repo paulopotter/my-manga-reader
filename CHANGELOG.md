@@ -10,6 +10,18 @@ Kotlin and RN bundle versions follow Semantic Versioning independently.
 
 ## [Unreleased]
 
+### Backend
+
+- feat: notificações só do próximo capítulo a ser lido, com opção para avisar de qualquer novidade; se o próximo estiver em um lote, o lote inteiro é notificado
+- feat: quando o aviso não diz quais capítulos chegaram, os mais recentes da série no servidor são conferidos para saber se o próximo está entre eles
+- fix: data da última leitura convertida do horário local do servidor para UTC, em vez de aparecer com horas de diferença
+
+### Frontend
+
+- feat: opção "Notificar só quando chegar o próximo capítulo que vou ler" nas configurações de notificações, ligada por padrão
+- feat: "Continuar lendo" mostra só obras lidas nos últimos 30 dias, com as que estão em dia primeiro e depois as lidas mais recentemente
+- feat: "Ainda não terminei" segue a mesma ordem, sem limite de dias, e recebe as obras que não couberam em "Continuar lendo"
+
 ## [[2026.12.26.1536](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.26.1536)] - 2026-12-26
 
 Seus favoritos agora são sincronizados automaticamente com o servidor e funcionam perfeitamente mesmo sem internet. / Your favorites now sync automatically with the server and work seamlessly even without an internet connection.
