@@ -10,6 +10,37 @@ Kotlin and RN bundle versions follow Semantic Versioning independently.
 
 ## [Unreleased]
 
+## [[2026.12.27.1348](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.27.1348)] - 2026-12-27
+
+Notificações inteligentes para novos capítulos e reorganização das telas de leitura e continuação. / Smart notifications for new chapters and reorganized reading and continuation screens.
+
+
+### **Backend** - `1.13.0`
+
+**[pt-BR]**
+- As notificações agora focam apenas no seu próximo capítulo pendente e avisam sobre lotes inteiros, com ajuste opcional para qualquer novidade.
+- O sistema verifica os mangás mais recentes no servidor para identificar seu próximo capítulo quando o aviso original não traz os detalhes.
+- A data da última leitura foi corrigida para o horário UTC, eliminando aquelas horas de diferença na hora de salvar.
+
+**[en]**
+- Notifications now focus strictly on your upcoming pending chapter and alert you about entire batches, with an optional toggle for all updates.
+- The system checks the newest manga on the server to pinpoint your next chapter whenever the original alert lacks details.
+- The last-read date was fixed to UTC time, removing those pesky hour discrepancies upon saving.
+
+### **Frontend** - `1.14.0`
+
+**[pt-BR]**
+- Adicionada a chave padrão "Notificar só quando chegar o próximo capítulo que vou ler" nas preferências de aviso.
+- A seção "Continuar lendo" exibe apenas mangás dos últimos 30 dias, priorizando quem está em dia e os recém-lidos.
+- A aba "Ainda não terminei" assume a mesma ordenação sem limite de tempo, abrigando as obras que ficaram de fora de "Continuar lendo".
+- O cartão largo padrão de "Continuar lendo" foi levado para "Ainda não terminei", abrindo o capítulo exato da parada ao toque.
+
+**[en]**
+- Added the default toggle "Notify only when my next chapter arrives" within the alert preferences.
+- The "Continue reading" section displays only manga from the last thirty days, prioritizing caught-up titles and recently read ones.
+- The "Still unfinished" tab adopts the same sorting without a time limit, housing the titles left out of "Continue reading".
+- The standard wide card from "Continue reading" was brought to "Still unfinished", opening the exact stopped chapter upon tapping.
+
 ## [[2026.12.26.1536](https://github.com/paulopotter/my-manga-reader/releases/tag/2026.12.26.1536)] - 2026-12-26
 
 Seus favoritos agora são sincronizados automaticamente com o servidor e funcionam perfeitamente mesmo sem internet. / Your favorites now sync automatically with the server and work seamlessly even without an internet connection.
