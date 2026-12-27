@@ -194,28 +194,26 @@ class NotificationEventPipelineTest {
         }
 
     @Test
-    fun `evento de capitulo antigo numa obra mais longa nunca chega ao poster`() =
+    fun `capitulo novo com leitura atrasada nunca chega ao poster`() =
         runTest {
-            pipeline = buildPipeline(chapters = (1..100).map { fakeChapter("c$it", it.toString()) })
-            preferences.put("scopeAll", "true", domain = "notifications")
-
-            pipeline.handle(
-                RawNotificationEvent(seriesId = "42", seriesName = "One Piece", chapterIds = listOf("c25"), chapterNumbers = listOf("25"), detectedAtMs = 1_000L),
-            )
-
-            assertTrue(poster.posted.isEmpty())
-        }
-
-    @Test
-    fun `evento de capitulo novo no final da obra chega ao poster`() =
-        runTest {
-            pipeline = buildPipeline(chapters = (1..101).map { fakeChapter("c$it", it.toString()) })
+            pipeline = buildPipeline(chapters = fakeChapters(1, 101, readUpTo = 60))
             preferences.put("scopeAll", "true", domain = "notifications")
 
             pipeline.handle(
                 RawNotificationEvent(seriesId = "42", seriesName = "One Piece", chapterIds = listOf("c101"), chapterNumbers = listOf("101"), detectedAtMs = 1_000L),
             )
 
-            assertEquals(1, poster.posted.size)
+            assertTrue(poster.posted.isEmpty())
+        }
+
+    @Test
+    fun `aviso sem capitulos chega ao poster com o proximo a ler`() =
+        runTest {
+            pipeline = buildPipeline(chapters = fakeChapters(1, 101, readUpTo = 100))
+            preferences.put("scopeAll", "true", domain = "notifications")
+
+            pipeline.handle(RawNotificationEvent(seriesId = "42", seriesName = "One Piece", chapterIds = null, chapterNumbers = null, detectedAtMs = 1_000L))
+
+            assertEquals(listOf("c101"), poster.posted.single().chapterIds)
         }
 }

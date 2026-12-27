@@ -77,7 +77,7 @@ export function useNotificationServiceStatus(): UseNotificationServiceStatusResu
 
 // The preference-backed toggles/settings below the channel row: scope (scopeAll one-directionally
 // locks scopeFollowedOnly off — turning scopeFollowedOnly on never touches scopeAll, see README
-// Decision 6), cross-series grouping, retention days, and the in-app history screen's own visual
+// Decision 6), only the next chapter to read (on by default), cross-series grouping, retention days, and the in-app history screen's own visual
 // collapse (collapseSerialChaptersNotification — presentation-only, see
 // screens/notifications/notifications.hooks.ts's own doc; never touches storage or the system
 // tray).
@@ -85,11 +85,13 @@ export interface UseNotificationPrefsResult {
   loading: boolean;
   scopeAll: boolean;
   scopeFollowedOnly: boolean;
+  onlyNextChapter: boolean;
   groupAcrossSeries: boolean;
   retentionDays: number;
   collapseSerialChaptersNotification: boolean;
   setScopeAll: (enabled: boolean) => void;
   setScopeFollowedOnly: (enabled: boolean) => void;
+  setOnlyNextChapter: (enabled: boolean) => void;
   setGroupAcrossSeries: (enabled: boolean) => void;
   setRetentionDays: (days: number) => void;
   setCollapseSerialChaptersNotification: (enabled: boolean) => void;
@@ -99,6 +101,7 @@ export function useNotificationPrefs(): UseNotificationPrefsResult {
   const [loading, setLoading] = useState(true);
   const [scopeAll, setScopeAllState] = useState(false);
   const [scopeFollowedOnly, setScopeFollowedOnlyState] = useState(false);
+  const [onlyNextChapter, setOnlyNextChapterState] = useState(true);
   const [groupAcrossSeries, setGroupAcrossSeriesState] = useState(false);
   const [retentionDays, setRetentionDaysState] = useState(RETENTION_DEFAULT_DAYS);
   const [collapseSerialChaptersNotification, setCollapseSerialChaptersNotificationState] = useState(false);
@@ -107,13 +110,15 @@ export function useNotificationPrefs(): UseNotificationPrefsResult {
     Promise.all([
       NotificationsService.scope.getAll(),
       NotificationsService.scope.getFollowedOnly(),
+      NotificationsService.onlyNextChapter.get(),
       NotificationsService.groupAcrossSeries.get(),
       NotificationsService.retentionDays.get(),
       NotificationsService.collapseSerialChaptersNotification.get(),
     ])
-      .then(([all, followedOnly, grouped, retention, collapse]) => {
+      .then(([all, followedOnly, onlyNext, grouped, retention, collapse]) => {
         setScopeAllState(all);
         setScopeFollowedOnlyState(followedOnly);
+        setOnlyNextChapterState(onlyNext);
         setGroupAcrossSeriesState(grouped);
         setRetentionDaysState(retention ?? RETENTION_DEFAULT_DAYS);
         setCollapseSerialChaptersNotificationState(collapse);
@@ -136,6 +141,11 @@ export function useNotificationPrefs(): UseNotificationPrefsResult {
     NotificationsService.scope.setFollowedOnly({ enabled }).catch(() => {});
   }, []);
 
+  const setOnlyNextChapter = useCallback((enabled: boolean) => {
+    setOnlyNextChapterState(enabled);
+    NotificationsService.onlyNextChapter.set({ enabled }).catch(() => {});
+  }, []);
+
   const setGroupAcrossSeries = useCallback((enabled: boolean) => {
     setGroupAcrossSeriesState(enabled);
     NotificationsService.groupAcrossSeries.set({ enabled }).catch(() => {});
@@ -156,11 +166,13 @@ export function useNotificationPrefs(): UseNotificationPrefsResult {
     loading,
     scopeAll,
     scopeFollowedOnly,
+    onlyNextChapter,
     groupAcrossSeries,
     retentionDays,
     collapseSerialChaptersNotification,
     setScopeAll,
     setScopeFollowedOnly,
+    setOnlyNextChapter,
     setGroupAcrossSeries,
     setRetentionDays,
     setCollapseSerialChaptersNotification,

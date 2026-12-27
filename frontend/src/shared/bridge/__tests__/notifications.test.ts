@@ -81,6 +81,13 @@ describe('NotificationsBridge', () => {
     expect(native.setGroupAcrossSeries).toHaveBeenCalledWith(true);
   });
 
+  it('getOnlyNextChapter takes no arguments and setOnlyNextChapter unwraps enabled', async () => {
+    await NotificationsBridge.getOnlyNextChapter();
+    expect(native.getOnlyNextChapter).toHaveBeenCalledWith();
+    await NotificationsBridge.setOnlyNextChapter({ enabled: false });
+    expect(native.setOnlyNextChapter).toHaveBeenCalledWith(false);
+  });
+
   it('getRetentionDays takes no arguments and setRetentionDays unwraps days', async () => {
     await NotificationsBridge.getRetentionDays();
     expect(native.getRetentionDays).toHaveBeenCalledWith();

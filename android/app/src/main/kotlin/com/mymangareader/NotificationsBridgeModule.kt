@@ -250,6 +250,26 @@ class NotificationsBridgeModule(
         }
     }
 
+    // On unless explicitly turned off (see NotificationPreferenceKeys.ONLY_NEXT_CHAPTER).
+    @ReactMethod
+    fun getOnlyNextChapter(promise: Promise) {
+        scope.launch {
+            runCatching { preferences.get(NotificationPreferenceKeys.ONLY_NEXT_CHAPTER)?.value != "false" }
+                .resolveOrReject(promise, "GET_ONLY_NEXT_CHAPTER_ERROR")
+        }
+    }
+
+    @ReactMethod
+    fun setOnlyNextChapter(
+        enabled: Boolean,
+        promise: Promise,
+    ) {
+        scope.launch {
+            runCatching { writeBooleanFlag(NotificationPreferenceKeys.ONLY_NEXT_CHAPTER, enabled) }
+                .resolveOrReject(promise, "SET_ONLY_NEXT_CHAPTER_ERROR")
+        }
+    }
+
     @ReactMethod
     fun getGroupAcrossSeries(promise: Promise) {
         scope.launch {

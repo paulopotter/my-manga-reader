@@ -43,11 +43,13 @@ function prefsHook(over: Partial<Record<string, unknown>> = {}) {
     loading: false,
     scopeAll: false,
     scopeFollowedOnly: false,
+    onlyNextChapter: true,
     groupAcrossSeries: false,
     retentionDays: 7,
     collapseSerialChaptersNotification: false,
     setScopeAll: jest.fn(),
     setScopeFollowedOnly: jest.fn(),
+    setOnlyNextChapter: jest.fn(),
     setGroupAcrossSeries: jest.fn(),
     setRetentionDays: jest.fn(),
     setCollapseSerialChaptersNotification: jest.fn(),
@@ -156,6 +158,14 @@ describe('NotificationsScreen', () => {
     const { Switch } = require('react-native');
     const switches = UNSAFE_getAllByType(Switch);
     expect(switches[1].props.disabled).toBe(true);
+  });
+
+  it('toggling "only the next chapter" via the row calls setOnlyNextChapter', () => {
+    const setOnlyNextChapter = jest.fn();
+    mockUseNotificationPrefs.mockReturnValue(prefsHook({ setOnlyNextChapter }));
+    const { getByText } = render(<NotificationsScreen onBack={jest.fn()} />);
+    fireEvent.press(getByText(t.notificationsOnlyNextChapter));
+    expect(setOnlyNextChapter).toHaveBeenCalledWith(false);
   });
 
   it('toggling "group across series" via the row calls setGroupAcrossSeries', () => {

@@ -249,16 +249,26 @@ fun fakeChapter(
     id: String,
     number: String?,
     isSpecial: Boolean = false,
+    pagesRead: Int? = 0,
+    createdUtc: String? = null,
 ) = PluginChapter(
     id = id,
     title = "Chapter $id",
     number = number,
     pageCount = 10,
-    pagesRead = 0,
+    pagesRead = pagesRead,
     isSpecial = isSpecial,
     decimalNumber = null,
     specialLabel = null,
-    createdUtc = null,
+    createdUtc = createdUtc,
     lastReadingProgressUtc = null,
     fileFormat = null,
 )
+
+// Chapters [first]..[last] ("c1", "c2"…), read up to and including [readUpTo].
+fun fakeChapters(
+    first: Int,
+    last: Int,
+    readUpTo: Int,
+    createdUtc: String? = null,
+) = (first..last).map { fakeChapter("c$it", it.toString(), pagesRead = if (it <= readUpTo) 10 else 0, createdUtc = createdUtc) }

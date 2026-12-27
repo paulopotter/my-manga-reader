@@ -445,6 +445,7 @@ export interface Strings {
   notificationsChannelOpenSettings: string;
   notificationsScopeAll: string;
   notificationsScopeFollowedOnly: string;
+  notificationsOnlyNextChapter: string;
   notificationsGroupAcrossSeries: string;
   notificationsCollapseSerialChaptersNotification: string;
   notificationsRetentionLabel: string;
@@ -910,6 +911,7 @@ const ptBR: Strings = {
   notificationsChannelOpenSettings: 'Abrir configurações',
   notificationsScopeAll: 'Notificar sobre todas as séries',
   notificationsScopeFollowedOnly: 'Notificar apenas séries seguidas',
+  notificationsOnlyNextChapter: 'Notificar só quando chegar o próximo capítulo que vou ler',
   notificationsGroupAcrossSeries: 'Agrupar notificações de várias séries',
   notificationsCollapseSerialChaptersNotification: 'Agrupar capítulos próximos da mesma série no histórico',
   notificationsRetentionLabel: 'Manter histórico por',
@@ -1365,6 +1367,7 @@ const en: Strings = {
   notificationsChannelOpenSettings: 'Open settings',
   notificationsScopeAll: 'Notify for all series',
   notificationsScopeFollowedOnly: 'Notify for followed series only',
+  notificationsOnlyNextChapter: 'Notify only when the next chapter I would read arrives',
   notificationsGroupAcrossSeries: 'Group notifications across series',
   notificationsCollapseSerialChaptersNotification: 'Collapse nearby chapters of the same serial in history',
   notificationsRetentionLabel: 'Keep history for',

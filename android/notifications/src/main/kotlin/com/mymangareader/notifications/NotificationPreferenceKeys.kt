@@ -8,6 +8,10 @@ object NotificationPreferenceKeys {
     const val DOMAIN = "notifications"
     const val SCOPE_ALL = "scopeAll"
     const val SCOPE_FOLLOWED_ONLY = "scopeFollowedOnly"
+
+    // Notify only when the event brings the next chapter the user would read, rather than anything new.
+    // On unless explicitly turned off — a missing value counts as true.
+    const val ONLY_NEXT_CHAPTER = "onlyNextChapter"
     const val GROUP_ACROSS_SERIES = "groupAcrossSeries"
     const val RETENTION_DAYS = "retentionDays"
     // Presentation-only, RN-side (config/notifications) — never read by :notifications/:app.

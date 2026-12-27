@@ -305,66 +305,164 @@ class NotificationResolverTest {
             assertTrue(resolver.shouldNotify(resolvedEvent()))
         }
 
-    // ── isNewAtEnd ──
+    // ── relevantNews ──
 
     private fun event(
         numbers: List<String>?,
         ids: List<String>? = null,
     ) = ResolvedSeriesEvent(seriesId = "1", seriesName = "One Piece", chapterIds = ids, chapterNumbers = numbers, detectedAtMs = 1_000L)
 
-    private fun hundredChapters() = (1..100).map { fakeChapter("c$it", it.toString()) }
+    private suspend fun assertWhole(event: ResolvedSeriesEvent) = assertEquals(event, resolver.relevantNews(event))
 
     @Test
-    fun `isNewAtEnd rejeita capitulo que so preenche buraco numa obra que ja tem mais`() =
+    fun `relevantNews aceita o capitulo logo depois do ultimo lido`() =
         runTest {
-            resolver = buildResolver(chapters = hundredChapters())
-            assertFalse(resolver.isNewAtEnd(event(numbers = listOf("25"), ids = listOf("c25"))))
+            resolver = buildResolver(chapters = fakeChapters(1, 41, readUpTo = 40))
+            assertWhole(event(numbers = listOf("41"), ids = listOf("c41")))
         }
 
     @Test
-    fun `isNewAtEnd aceita capitulo acima do maior que a obra ja tinha`() =
+    fun `relevantNews rejeita capitulo novo quando ainda ha capitulo anterior por ler`() =
         runTest {
-            resolver = buildResolver(chapters = (1..40).map { fakeChapter("c$it", it.toString()) } + fakeChapter("c41", "41"))
-            assertTrue(resolver.isNewAtEnd(event(numbers = listOf("41"), ids = listOf("c41"))))
+            resolver = buildResolver(chapters = fakeChapters(1, 41, readUpTo = 39))
+            assertNull(resolver.relevantNews(event(numbers = listOf("41"), ids = listOf("c41"))))
         }
 
     @Test
-    fun `isNewAtEnd ignora o proprio capitulo do evento mesmo sem ids, comparando por numero`() =
+    fun `relevantNews rejeita quando o capitulo anterior esta so comecado`() =
         runTest {
-            resolver = buildResolver(chapters = (1..61).map { fakeChapter("c$it", it.toString()) })
-            assertTrue(resolver.isNewAtEnd(event(numbers = listOf("61"))))
-            assertFalse(resolver.isNewAtEnd(event(numbers = listOf("25"))))
+            resolver = buildResolver(chapters = fakeChapters(1, 39, readUpTo = 39) + fakeChapter("c40", "40", pagesRead = 9) + fakeChapter("c41", "41"))
+            assertNull(resolver.relevantNews(event(numbers = listOf("41"), ids = listOf("c41"))))
         }
 
     @Test
-    fun `isNewAtEnd com varios capitulos no evento usa o maior deles`() =
+    fun `relevantNews mantem o lote inteiro quando o proximo esta nele, em qualquer ordem`() =
         runTest {
-            resolver = buildResolver(chapters = hundredChapters() + fakeChapter("c101", "101"))
-            assertTrue(resolver.isNewAtEnd(event(numbers = listOf("25", "101"), ids = listOf("c25", "c101"))))
+            resolver = buildResolver(chapters = fakeChapters(1, 103, readUpTo = 100))
+            assertWhole(event(numbers = listOf("103", "101", "102"), ids = listOf("c103", "c101", "c102")))
+            assertNull(resolver.relevantNews(event(numbers = listOf("102", "103"), ids = listOf("c102", "c103"))))
         }
 
     @Test
-    fun `isNewAtEnd notifica quando nao ha o que comparar`() =
+    fun `relevantNews so aceita capitulo que preenche buraco se a leitura parou nele`() =
         runTest {
-            resolver = buildResolver(chapters = hundredChapters())
-            assertTrue(resolver.isNewAtEnd(event(numbers = null)))
-            assertTrue(resolver.isNewAtEnd(event(numbers = listOf("Extra"))))
+            val gap = event(numbers = listOf("25"), ids = listOf("c25"))
+            resolver = buildResolver(chapters = fakeChapters(1, 100, readUpTo = 24))
+            assertWhole(gap)
 
-            resolver = buildResolver(chapters = emptyList())
-            assertTrue(resolver.isNewAtEnd(event(numbers = listOf("25"))))
+            resolver = buildResolver(chapters = fakeChapters(1, 24, readUpTo = 24) + fakeChapter("c25", "25") + fakeChapters(26, 100, readUpTo = 100))
+            assertNull(resolver.relevantNews(gap))
         }
 
     @Test
-    fun `isNewAtEnd ignora especiais ao achar o maior capitulo conhecido`() =
+    fun `relevantNews rejeita capitulo que ja foi lido`() =
         runTest {
-            resolver = buildResolver(chapters = listOf(fakeChapter("c10", "10"), fakeChapter("s1", "999", isSpecial = true)))
-            assertTrue(resolver.isNewAtEnd(event(numbers = listOf("11"), ids = listOf("c11"))))
+            resolver = buildResolver(chapters = fakeChapters(1, 41, readUpTo = 41))
+            assertNull(resolver.relevantNews(event(numbers = listOf("41"), ids = listOf("c41"))))
         }
 
     @Test
-    fun `isNewAtEnd notifica quando o servidor nao consegue listar os capitulos`() =
+    fun `relevantNews de obra nunca aberta aceita so o primeiro capitulo`() =
+        runTest {
+            resolver = buildResolver(chapters = fakeChapters(1, 5, readUpTo = 0))
+            assertWhole(event(numbers = listOf("1"), ids = listOf("c1")))
+            assertNull(resolver.relevantNews(event(numbers = listOf("5"), ids = listOf("c5"))))
+        }
+
+    @Test
+    fun `relevantNews funciona quando o servidor ainda nao lista o capitulo anunciado`() =
+        runTest {
+            resolver = buildResolver(chapters = fakeChapters(1, 40, readUpTo = 40))
+            assertWhole(event(numbers = listOf("41", "42"), ids = listOf("c41", "c42")))
+            assertNull(resolver.relevantNews(event(numbers = listOf("39"), ids = listOf("c39x"))))
+        }
+
+    @Test
+    fun `relevantNews acha o capitulo so pelo id ou so pelo numero`() =
+        runTest {
+            resolver = buildResolver(chapters = fakeChapters(1, 42, readUpTo = 40))
+            assertWhole(event(numbers = listOf("41")))
+            assertWhole(event(numbers = null, ids = listOf("c41")))
+            assertNull(resolver.relevantNews(event(numbers = null, ids = listOf("c42"))))
+        }
+
+    @Test
+    fun `relevantNews ignora especiais e capitulos sem numero proprio ao achar o anterior`() =
+        runTest {
+            resolver =
+                buildResolver(
+                    chapters =
+                        listOf(
+                            fakeChapter("v1", "-100000"),
+                            fakeChapter("c10", "10", pagesRead = 10),
+                            fakeChapter("s1", "10.5", isSpecial = true),
+                            fakeChapter("c11", "11"),
+                        ),
+                )
+            assertWhole(event(numbers = listOf("11"), ids = listOf("c11")))
+        }
+
+    @Test
+    fun `relevantNews considera lido o anterior com progresso desconhecido`() =
+        runTest {
+            resolver = buildResolver(chapters = listOf(fakeChapter("c10", "10", pagesRead = null), fakeChapter("c11", "11")))
+            assertWhole(event(numbers = listOf("11"), ids = listOf("c11")))
+        }
+
+    @Test
+    fun `relevantNews aceita especial e capitulo sem numero, que nao tem posicao na obra`() =
+        runTest {
+            resolver = buildResolver(chapters = fakeChapters(1, 100, readUpTo = 10) + fakeChapter("s1", "Extra", isSpecial = true))
+            assertWhole(event(numbers = listOf("Extra")))
+            assertWhole(event(numbers = listOf("Extra"), ids = listOf("s1")))
+        }
+
+    @Test
+    fun `relevantNews devolve o evento intacto quando o servidor nao consegue listar os capitulos`() =
         runTest {
             resolver = buildResolver(chaptersFailure = IllegalStateException("offline"))
-            assertTrue(resolver.isNewAtEnd(event(numbers = listOf("25"), ids = listOf("c25"))))
+            assertWhole(event(numbers = listOf("25", "26"), ids = listOf("c25", "c26")))
+            assertWhole(event(numbers = null))
         }
+
+    @Test
+    fun `relevantNews com a opcao desligada aceita qualquer novidade`() =
+        runTest {
+            resolver = buildResolver(chapters = fakeChapters(1, 99, readUpTo = 10, createdUtc = OLD) + fakeChapter("c100", "100", createdUtc = RECENT))
+            preferences.put("onlyNextChapter", "false", domain = "notifications")
+            assertWhole(event(numbers = listOf("100"), ids = listOf("c100")))
+            assertWhole(event(numbers = null))
+        }
+
+    @Test
+    fun `relevantNews sem capitulos no evento anuncia o proximo se ele estiver entre os que acabaram de chegar`() =
+        runTest {
+            val chapters = fakeChapters(1, 100, readUpTo = 100, createdUtc = OLD) + fakeChapters(101, 103, readUpTo = 100, createdUtc = RECENT)
+            val expected = event(numbers = listOf("101"), ids = listOf("c101"))
+            resolver = buildResolver(chapters = chapters)
+            assertEquals(expected, resolver.relevantNews(event(numbers = null)))
+
+            preferences.put("onlyNextChapter", "false", domain = "notifications")
+            assertEquals(expected, resolver.relevantNews(event(numbers = null)))
+        }
+
+    @Test
+    fun `relevantNews sem capitulos no evento nao anuncia um proximo que ja estava la`() =
+        runTest {
+            resolver = buildResolver(chapters = fakeChapters(1, 100, readUpTo = 60, createdUtc = OLD) + fakeChapter("c101", "101", createdUtc = RECENT))
+            assertNull(resolver.relevantNews(event(numbers = null)))
+            assertNull(resolver.relevantNews(event(numbers = emptyList(), ids = emptyList())))
+        }
+
+    @Test
+    fun `relevantNews sem capitulos no evento e com tudo lido devolve o evento, o servidor ainda nao listou o novo`() =
+        runTest {
+            resolver = buildResolver(chapters = fakeChapters(1, 100, readUpTo = 100, createdUtc = OLD))
+            assertWhole(event(numbers = null))
+        }
+
+    private companion object {
+        const val OLD = "2026-12-01T10:00:00"
+        const val RECENT = "2026-12-27T10:00:00"
+    }
 }

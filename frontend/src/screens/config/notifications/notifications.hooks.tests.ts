@@ -13,6 +13,8 @@ const mockScopeGetAll = jest.fn();
 const mockScopeSetAll = jest.fn();
 const mockScopeGetFollowedOnly = jest.fn();
 const mockScopeSetFollowedOnly = jest.fn();
+const mockOnlyNextChapterGet = jest.fn();
+const mockOnlyNextChapterSet = jest.fn();
 const mockGroupAcrossSeriesGet = jest.fn();
 const mockGroupAcrossSeriesSet = jest.fn();
 const mockRetentionGet = jest.fn();
@@ -56,6 +58,10 @@ jest.mock('../../../shared/services/notifications', () => ({
       setAll: (...a: unknown[]) => mockScopeSetAll(...a),
       getFollowedOnly: (...a: unknown[]) => mockScopeGetFollowedOnly(...a),
       setFollowedOnly: (...a: unknown[]) => mockScopeSetFollowedOnly(...a),
+    },
+    onlyNextChapter: {
+      get: (...a: unknown[]) => mockOnlyNextChapterGet(...a),
+      set: (...a: unknown[]) => mockOnlyNextChapterSet(...a),
     },
     groupAcrossSeries: {
       get: (...a: unknown[]) => mockGroupAcrossSeriesGet(...a),
@@ -129,6 +135,8 @@ beforeEach(() => {
   mockScopeSetAll.mockResolvedValue(undefined);
   mockScopeGetFollowedOnly.mockResolvedValue(false);
   mockScopeSetFollowedOnly.mockResolvedValue(undefined);
+  mockOnlyNextChapterGet.mockResolvedValue(true);
+  mockOnlyNextChapterSet.mockResolvedValue(undefined);
   mockGroupAcrossSeriesGet.mockResolvedValue(false);
   mockGroupAcrossSeriesSet.mockResolvedValue(undefined);
   mockRetentionGet.mockResolvedValue(7);
@@ -267,6 +275,20 @@ describe('useNotificationPrefs', () => {
 
     expect(result.current.scopeAll).toBe(false);
     expect(mockScopeSetFollowedOnly).not.toHaveBeenCalled();
+  });
+
+  it('loads onlyNextChapter and persists a change to it', async () => {
+    mockOnlyNextChapterGet.mockResolvedValue(false);
+    const { result } = renderHook(() => useNotificationPrefs());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.onlyNextChapter).toBe(false);
+
+    act(() => {
+      result.current.setOnlyNextChapter(true);
+    });
+
+    expect(result.current.onlyNextChapter).toBe(true);
+    expect(mockOnlyNextChapterSet).toHaveBeenCalledWith({ enabled: true });
   });
 
   it('setGroupAcrossSeries persists the value', async () => {

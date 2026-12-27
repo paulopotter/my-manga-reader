@@ -164,6 +164,13 @@ export function NotificationsScreen({ onBack }: { onBack: () => void }) {
             <View style={chrome.divider} />
 
             <ToggleRow
+              label={t.notificationsOnlyNextChapter}
+              value={prefs.onlyNextChapter}
+              onValueChange={prefs.setOnlyNextChapter}
+            />
+            <View style={chrome.divider} />
+
+            <ToggleRow
               label={t.notificationsGroupAcrossSeries}
               value={prefs.groupAcrossSeries}
               onValueChange={prefs.setGroupAcrossSeries}

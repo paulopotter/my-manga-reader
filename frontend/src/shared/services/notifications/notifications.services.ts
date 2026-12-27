@@ -138,6 +138,14 @@ export const NotificationsService = {
       return NotificationsBridge.setScopeFollowedOnly({ enabled });
     },
   },
+  onlyNextChapter: {
+    get(): Promise<boolean> {
+      return NotificationsBridge.getOnlyNextChapter();
+    },
+    set({ enabled }: { enabled: boolean }): Promise<void> {
+      return NotificationsBridge.setOnlyNextChapter({ enabled });
+    },
+  },
   groupAcrossSeries: {
     get(): Promise<boolean> {
       return NotificationsBridge.getGroupAcrossSeries();

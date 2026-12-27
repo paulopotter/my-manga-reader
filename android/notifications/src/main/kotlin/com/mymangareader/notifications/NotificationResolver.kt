@@ -6,6 +6,7 @@ import com.mymangareader.core.database.FollowedSeriesDao
 import com.mymangareader.notifications.plugins.RawNotificationEvent
 import com.mymangareader.preferences.Preferences
 import com.mymangareader.server.Server
+import com.mymangareader.server.plugins.PluginChapter
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -131,40 +132,64 @@ class NotificationResolver
             return followed
         }
 
-        // Whether the event brings a chapter at the END of the series — a number above the highest one the
-        // series already had on the server. A chapter that only fills a gap (chapter 25 turning up in a
-        // series that already has 100) is old news and not worth a notification. The series' own chapters
-        // that the event announces are left out of the comparison (by id and by number), since by the
-        // time the event arrives the server already lists them.
+        // What of the event is worth telling the reader, or null when nothing is. The user's choice
+        // (ONLY_NEXT_CHAPTER, on unless turned off) decides what counts:
+        //  - on: only an event that brings the next chapter to read (see [ReadingPosition.nextAmong]). The
+        //    event then goes out whole — three chapters with the next one among them are three chapters.
+        //  - off: anything new.
+        // An event that does not say which chapters arrived is first looked up on the server: if the next
+        // chapter is among the latest arrivals, that chapter is announced by name, whatever the choice;
+        // if it is not, the choice above applies.
         //
-        // Fails open: nothing to compare (no numeric chapter number in the event, no other numbered
-        // chapter on the server, a special) or a server that cannot be asked → true, so a notification
-        // is never lost to this check.
-        suspend fun isNewAtEnd(resolved: ResolvedSeriesEvent): Boolean {
-            val eventNumbers = resolved.chapterNumbers.orEmpty().mapNotNull { it.toDoubleOrNull() }
-            if (eventNumbers.isEmpty()) return true
-            val eventIds = resolved.chapterIds.orEmpty().toSet()
-            val knownHighest =
+        // Fails open: a server that cannot be asked, or chapters with no place in the numbering (a
+        // special) → the event as it came, so a notification is never lost to missing information.
+        suspend fun relevantNews(resolved: ResolvedSeriesEvent): ResolvedSeriesEvent? {
+            val onlyNextChapter = preferences.get(NotificationPreferenceKeys.ONLY_NEXT_CHAPTER)?.value != "false"
+            val saysWhichChapters = !resolved.chapterIds.isNullOrEmpty() || !resolved.chapterNumbers.isNullOrEmpty()
+            if (saysWhichChapters && !onlyNextChapter) return resolved
+
+            val listed =
                 try {
                     server
                         .serial(resolved.seriesId)
                         .chapters
                         .list()
                         .data
-                        .asSequence()
-                        .filter { it.isSpecial != true && it.id !in eventIds }
-                        .mapNotNull { it.decimalNumber ?: it.number?.toDoubleOrNull() }
-                        .filter { it !in eventNumbers }
-                        .maxOrNull()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "isNewAtEnd() — could not list chapters of seriesId=${resolved.seriesId}, notifying anyway: ${e.message}")
-                    return true
-                } ?: return true
-            val atEnd = eventNumbers.max() > knownHighest
-            Log.i(TAG, "isNewAtEnd() — seriesId=${resolved.seriesId} event=${eventNumbers.max()} knownHighest=$knownHighest atEnd=$atEnd")
-            return atEnd
+                    Log.w(TAG, "relevantNews() — could not list chapters of seriesId=${resolved.seriesId}, notifying anyway: ${e.message}")
+                    return resolved
+                }
+            val reading = ReadingPosition(listed)
+
+            if (saysWhichChapters) {
+                val announced = resolved.announcedPositions(listed)
+                val next = reading.nextAmong(announced)
+                Log.i(TAG, "relevantNews() — seriesId=${resolved.seriesId} announced=$announced next=$next")
+                return resolved.takeIf { announced.isEmpty() || next != null }
+            }
+
+            val next = reading.nextAmongLatestArrivals()
+            Log.i(TAG, "relevantNews() — seriesId=${resolved.seriesId} without chapters, next among the latest arrivals=${next?.id} onlyNextChapter=$onlyNextChapter")
+            return when {
+                next != null -> resolved.copy(chapterIds = listOf(next.id), chapterNumbers = next.number?.let { listOf(it) })
+                // Everything listed is read, so whatever arrived (not listed yet) can only be the next.
+                !onlyNextChapter || reading.isCaughtUp() -> resolved
+                else -> null
+            }
+        }
+
+        // Ids and numbers pair up by index, same as explodeToHistoryItems. The server's own number wins
+        // when it lists the id; a chapter with no usable number on either side is left out.
+        private fun ResolvedSeriesEvent.announcedPositions(listed: List<PluginChapter>): List<Double> {
+            val ids = chapterIds.orEmpty()
+            val numbers = chapterNumbers.orEmpty()
+            val listedById = listed.associateBy { it.id }
+            return (0 until maxOf(ids.size, numbers.size)).mapNotNull { index ->
+                val known = ids.getOrNull(index)?.let { listedById[it] }
+                if (known != null) known.position() else numbers.getOrNull(index)?.toDoubleOrNull()
+            }
         }
 
         private suspend fun readFlag(key: String): Boolean = preferences.get(key)?.value == "true"

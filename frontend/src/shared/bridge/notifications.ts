@@ -102,6 +102,9 @@ interface NotificationsBridgeModuleInterface {
   setScopeAll(params: { enabled: boolean }): Promise<void>;
   getScopeFollowedOnly(): Promise<boolean>;
   setScopeFollowedOnly(params: { enabled: boolean }): Promise<void>;
+  // Notify only when the next chapter to read arrives, rather than anything new. True unless turned off.
+  getOnlyNextChapter(): Promise<boolean>;
+  setOnlyNextChapter(params: { enabled: boolean }): Promise<void>;
   getGroupAcrossSeries(): Promise<boolean>;
   setGroupAcrossSeries(params: { enabled: boolean }): Promise<void>;
   getRetentionDays(): Promise<number | null>;
@@ -170,6 +173,8 @@ const native: {
   setScopeAll(enabled: boolean): Promise<void>;
   getScopeFollowedOnly(): Promise<boolean>;
   setScopeFollowedOnly(enabled: boolean): Promise<void>;
+  getOnlyNextChapter(): Promise<boolean>;
+  setOnlyNextChapter(enabled: boolean): Promise<void>;
   getGroupAcrossSeries(): Promise<boolean>;
   setGroupAcrossSeries(enabled: boolean): Promise<void>;
   getRetentionDays(): Promise<number | null>;
@@ -210,6 +215,8 @@ export const NotificationsBridge: NotificationsBridgeModuleInterface = {
   setScopeAll: ({ enabled }) => native.setScopeAll(enabled),
   getScopeFollowedOnly: () => native.getScopeFollowedOnly(),
   setScopeFollowedOnly: ({ enabled }) => native.setScopeFollowedOnly(enabled),
+  getOnlyNextChapter: () => native.getOnlyNextChapter(),
+  setOnlyNextChapter: ({ enabled }) => native.setOnlyNextChapter(enabled),
   getGroupAcrossSeries: () => native.getGroupAcrossSeries(),
   setGroupAcrossSeries: ({ enabled }) => native.setGroupAcrossSeries(enabled),
   getRetentionDays: () => native.getRetentionDays(),

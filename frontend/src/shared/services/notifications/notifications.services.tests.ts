@@ -20,6 +20,8 @@ jest.mock('../../bridge/notifications', () => ({
     setScopeAll: jest.fn(),
     getScopeFollowedOnly: jest.fn(),
     setScopeFollowedOnly: jest.fn(),
+    getOnlyNextChapter: jest.fn(),
+    setOnlyNextChapter: jest.fn(),
     getGroupAcrossSeries: jest.fn(),
     setGroupAcrossSeries: jest.fn(),
     getRetentionDays: jest.fn(),
@@ -214,6 +216,18 @@ describe('NotificationsService.scope', () => {
   it('setFollowedOnly forwards enabled to NotificationsBridge.setScopeFollowedOnly', async () => {
     await NotificationsService.scope.setFollowedOnly({ enabled: false });
     expect(NotificationsBridge.setScopeFollowedOnly).toHaveBeenCalledWith({ enabled: false });
+  });
+});
+
+describe('NotificationsService.onlyNextChapter', () => {
+  it('get forwards to NotificationsBridge.getOnlyNextChapter', async () => {
+    (NotificationsBridge.getOnlyNextChapter as jest.Mock).mockResolvedValue(true);
+    expect(await NotificationsService.onlyNextChapter.get()).toBe(true);
+  });
+
+  it('set forwards enabled to NotificationsBridge.setOnlyNextChapter', async () => {
+    await NotificationsService.onlyNextChapter.set({ enabled: false });
+    expect(NotificationsBridge.setOnlyNextChapter).toHaveBeenCalledWith({ enabled: false });
   });
 });
 
