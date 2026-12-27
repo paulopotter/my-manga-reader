@@ -516,3 +516,30 @@ describe('useDashboard — hiding a series from "continue reading"', () => {
     expect(result.current.data!.continueReading).toHaveLength(1);
   });
 });
+
+describe('useDashboard — order of "not finished yet"', () => {
+  const DAY = 24 * 3_600_000;
+  const stopped = (id: string, daysAgo: number) =>
+    digest(id, { pages: { read: 5, total: 10 }, lastUpdatesUTC: { readDate: Date.now() - daysAgo * DAY, chapterAdded: 1 } });
+  const withChapters = (id: string, statuses: string[]) =>
+    digest(id, {
+      chapters: {
+        total: statuses.length,
+        list: statuses.map((readStatus, i) => ({ isSuccess: true, id: `${id}-${i}`, number: i + 1, readStatus, coverImage: {}, server: {} })),
+        resumePoint: { stoppedAtChapterId: `${id}-x`, stoppedAtChapterIndex: 0, status: 'UNREAD' },
+      },
+    });
+
+  it('fetches the digests of the series stopped for over 30 days and puts the caught-up one first', async () => {
+    mockSerialsGet.mockResolvedValue({ isSuccess: true, lastUpdatedEpochMs: NOW, serials: [stopped('behind', 40), stopped('caught-up', 60), stopped('broken', 50)] });
+    mockSerialGet.mockImplementation(({ seriesId }: { seriesId: string }) =>
+      seriesId === 'broken'
+        ? Promise.reject(new Error('boom'))
+        : Promise.resolve(withChapters(seriesId, seriesId === 'behind' ? ['READ', 'UNREAD', 'UNREAD'] : ['READ', 'READ', 'UNREAD'])),
+    );
+    const { result } = renderHook(() => useDashboard());
+
+    await waitFor(() => expect(result.current.data?.unfinished.map(i => i.seriesId)).toEqual(['caught-up', 'behind', 'broken']));
+    expect(result.current.data!.continueReading).toEqual([]);
+  });
+});

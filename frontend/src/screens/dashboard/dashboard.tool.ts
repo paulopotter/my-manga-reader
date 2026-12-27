@@ -16,6 +16,17 @@ export const DASHBOARD_LIMITS = {
   recentlyAdded: 10,
 } as const;
 
+// How many series are looked at (their digests fetched) to order the rails of what is being read: the
+// order depends on the chapters, which only the digest has, so it takes more than what the rail shows.
+export const DASHBOARD_POOLS = {
+  continueReading: 30,
+  unfinished: 20,
+} as const;
+
+// "Continue reading" is for what is being read lately; a series left alone longer than this is in "not
+// finished yet" until it is read again.
+export const CONTINUE_WINDOW_DAYS = 30;
+
 // Digests fetched beyond the rail size, so a candidate that turns out to have nothing to resume
 // (every chapter read) does not leave the rail short.
 export const CONTINUE_CANDIDATE_BUFFER = 4;
@@ -68,12 +79,47 @@ function isInProgress(serie: Serie): boolean {
   return pages != null && pages.read > 0 && pages.read < pages.total;
 }
 
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
+const MAX_ZONE_OFFSET_MS = 14 * 60 * 60 * 1000;
+
 // A series the user hid from "continue reading" stays hidden while its last read date is still the one
 // it had when hidden; reading it again makes that date newer, and it is back.
+// Dates remembered by older versions were in the server's local time, not UTC: the same reading then
+// shows up later by exactly a zone offset, to the millisecond, and is not a new one.
 function isHidden({ serie, hidden }: { serie: Serie; hidden: ReadonlyMap<string, number> }): boolean {
   const hiddenAt = hidden.get(serie.id);
-  return hiddenAt != null && (readDateOf(serie) ?? 0) <= hiddenAt;
+  if (hiddenAt == null) {return false;}
+  const later = (readDateOf(serie) ?? 0) - hiddenAt;
+  return later <= 0 || (hiddenAt > 0 && later <= MAX_ZONE_OFFSET_MS && later % QUARTER_HOUR_MS === 0);
 }
+
+// How far behind the reader is in a series: how many chapters are left (specials aside), and whether
+// they are caught up — all that is missing is the last chapter, or only what arrived after they last
+// read. Unknown without the series' digest (the list has no chapters), which counts as not caught up.
+function progressOf({ serie, digest }: { serie: Serie; digest: Serie | undefined }): { caughtUp: boolean; missing: number } {
+  const numbered = (digest?.chapters ?? []).filter(chapter => !chapter.isSpecial);
+  const missing = numbered.filter(chapter => chapter.readStatus !== 'READ');
+  if (missing.length === 0) {return { caughtUp: false, missing: 0 };}
+  const last = Math.max(...numbered.map(numberOf).filter((n): n is number => n != null));
+  const readAt = readDateOf(serie);
+  const onlyTheLast = missing.length === 1 && numberOf(missing[0]) === last;
+  const onlyNewOnes = readAt != null && missing.every(chapter => (DateTool.parse.to.epochMs(chapter.createdUtc) ?? 0) > readAt);
+  return { caughtUp: onlyTheLast || onlyNewOnes, missing: missing.length };
+}
+
+// The order of the rails of what is being read: first the series the reader is caught up with (fewest
+// chapters left first, then the one read longest ago), then the others, most recently read first.
+function orderByProgress({ series, digests }: { series: Serie[]; digests: ReadonlyMap<string, Serie> }): Serie[] {
+  return series
+    .map(serie => ({ serie, readAt: readDateOf(serie) ?? 0, ...progressOf({ serie, digest: digests.get(serie.id) }) }))
+    .sort((a, b) => {
+      if (a.caughtUp !== b.caughtUp) {return a.caughtUp ? -1 : 1;}
+      return a.caughtUp ? a.missing - b.missing || a.readAt - b.readAt : b.readAt - a.readAt;
+    })
+    .map(({ serie }) => serie);
+}
+
+const NO_DIGESTS: ReadonlyMap<string, Serie> = new Map();
 
 const NOT_HIDDEN: ReadonlyMap<string, number> = new Map();
 
@@ -117,23 +163,30 @@ export const DashboardTool = {
     return readDateOf(serie) ?? 0;
   },
 
-  // The series worth fetching a digest for: started, not finished, most recently read first, and not
-  // hidden by the user (`hidden`: series id → its last read date when hidden). Series-level pages are
+  progressOf,
+
+  // The series "continue reading" chooses from: started, not finished, read in the last
+  // CONTINUE_WINDOW_DAYS days, most recently read first, and not hidden by the user (`hidden`: series
+  // id → its last read date when hidden). The order they are shown in is decided in `build`, with their
+  // digests. Series-level pages are
   // all the list row carries, so a series whose pages are all read (and got a new chapter since) is not
   // seen here.
   continueCandidates({
     series,
     limit,
     hidden = NOT_HIDDEN,
+    now = Date.now(),
   }: {
     series: Serie[];
     limit: number;
     hidden?: ReadonlyMap<string, number>;
+    now?: number;
   }): Serie[] {
+    const since = now - CONTINUE_WINDOW_DAYS * DAY_MS;
     return series
-      .filter(s => isInProgress(s) && !isHidden({ serie: s, hidden }))
+      .filter(s => isInProgress(s) && (readDateOf(s) ?? 0) >= since && !isHidden({ serie: s, hidden }))
       .sort((a, b) => (readDateOf(b) ?? 0) - (readDateOf(a) ?? 0))
-      .slice(0, limit + CONTINUE_CANDIDATE_BUFFER);
+      .slice(0, limit);
   },
 
   // One "continue reading" tile from a series digest (it carries the resume point and each
@@ -170,6 +223,8 @@ export const DashboardTool = {
       chapter?.number,
       chapter?.pages?.count,
       chapter?.pages?.readCount,
+      // What the order of the rail depends on (see progressOf).
+      serie.chapters.filter(c => c.readStatus !== 'READ').map(c => c.id),
     ]);
   },
 
@@ -180,11 +235,10 @@ export const DashboardTool = {
     );
   },
 
-  // The ids "continue reading" will show (its first `limit` candidates). The rails of things to do
-  // leave them out — a series is on the Home once. Known from the list alone, so nothing moves when
-  // the digests arrive.
-  continueIds({ candidates, limit }: { candidates: Serie[]; limit: number }): Set<string> {
-    return new Set(candidates.slice(0, limit).map(serie => serie.id));
+  // The ids "continue reading" chooses from. The rails of things to do leave them out — a series is on
+  // the Home once — until its digest is known and it turns out not to fit (see `build`).
+  continueIds({ candidates }: { candidates: Serie[] }): Set<string> {
+    return new Set(candidates.map(serie => serie.id));
   },
 
   // Followed series that got a chapter after the last time the user read them, newest first (plus a
@@ -303,20 +357,29 @@ export const DashboardTool = {
       .slice(0, limit);
   },
 
+  // In the same order as "continue reading" (see orderByProgress), with no limit of days. A series whose
+  // digest (`digests`, by id) has not arrived is placed by its last read date alone; one whose digest
+  // says nothing is left to read is dropped.
   unfinished({
     series,
     exclude,
     limit,
     hidden,
+    digests = NO_DIGESTS,
     t,
   }: {
     series: Serie[];
     exclude: Set<string>;
     limit: number;
     hidden?: ReadonlyMap<string, number>;
+    digests?: ReadonlyMap<string, Serie>;
     t: Strings;
   }): DashboardItem[] {
-    return DashboardTool.unfinishedCandidates({ series, exclude, limit, hidden }).map(s => {
+    const pool = DashboardTool.unfinishedCandidates({ series, exclude, limit: series.length, hidden }).filter(s => {
+      const digest = digests.get(s.id);
+      return digest == null || digest.resumePoint != null;
+    });
+    return orderByProgress({ series: pool, digests }).slice(0, limit).map(s => {
       const fraction = clamp01(s.pages!.read / s.pages!.total);
       return {
         ...baseItem({ serie: s, t }),
@@ -339,7 +402,7 @@ export const DashboardTool = {
     hidden?: ReadonlyMap<string, number>;
   }): Set<string> {
     const owners = new Set(continueIds);
-    DashboardTool.unfinishedCandidates({ series, exclude: continueIds, limit: DASHBOARD_LIMITS.unfinished, hidden }).forEach(s => owners.add(s.id));
+    DashboardTool.unfinishedCandidates({ series, exclude: continueIds, limit: DASHBOARD_POOLS.unfinished, hidden }).forEach(s => owners.add(s.id));
     return owners;
   },
 
@@ -379,6 +442,7 @@ export const DashboardTool = {
   },
 
   // `continueSeries` are the digests of DashboardTool.continueCandidates, already fetched;
+  // `unfinishedDigests` those of DashboardTool.unfinishedCandidates, by id;
   // `continueIds` is DashboardTool.continueIds; `followedDigests` what is known of the digests of
   // DashboardTool.followedUpdatedCandidates (see followedUpdated).
   build({
@@ -386,6 +450,7 @@ export const DashboardTool = {
     followedIds,
     continueSeries,
     continueIds,
+    unfinishedDigests = NO_DIGESTS,
     followedDigests,
     localProgress,
     hidden,
@@ -397,6 +462,7 @@ export const DashboardTool = {
     followedIds: Set<string>;
     continueSeries: Serie[];
     continueIds: Set<string>;
+    unfinishedDigests?: ReadonlyMap<string, Serie>;
     followedDigests: Map<string, Serie | null>;
     // The device's own reading positions, by chapter id.
     localProgress: Map<string, LocalProgress>;
@@ -407,17 +473,32 @@ export const DashboardTool = {
     now?: number;
     t: Strings;
   }): DashboardData {
-    const continueReading = continueSeries
+    const rows = new Map(series.map(serie => [serie.id, serie]));
+    const continueDigests = new Map(continueSeries.map(digest => [digest.id, digest]));
+    // Placed by the list row (its last read date is the freshest there is), drawn from the digest.
+    const continueReading = orderByProgress({ series: continueSeries.map(digest => rows.get(digest.id) ?? digest), digests: continueDigests })
+      .map(({ id }) => continueDigests.get(id)!)
       .map(serie => DashboardTool.continueItem({ serie, t, local: localProgress.get(serie.resumePoint?.stoppedAtChapterId ?? '') }))
       .filter((item): item is DashboardItem => item != null)
       .slice(0, DASHBOARD_LIMITS.continueReading);
+    // A candidate that has its digest and still did not fit goes to "not finished yet".
+    const notInUnfinished = new Set([...continueIds].filter(id => !continueDigests.has(id)));
+    continueReading.forEach(item => notInUnfinished.add(item.seriesId));
+    const unfinished = DashboardTool.unfinished({
+      series,
+      exclude: notInUnfinished,
+      limit: DASHBOARD_LIMITS.unfinished,
+      hidden,
+      digests: new Map([...unfinishedDigests, ...continueDigests]),
+      t,
+    });
     // What "continue reading" owns or shows is not repeated in the rails below it, and the series that
     // are started and unfinished stay out of "followed series updated" (see followedOwners). The
     // candidates are chosen with the owners known up front (the hook fetches exactly those); a series
     // that turns out to be shown by "continue reading" after all (promoted from beyond its limit) is
     // dropped later.
     const shown = new Set(continueIds);
-    continueReading.forEach(item => shown.add(item.seriesId));
+    [...continueReading, ...unfinished].forEach(item => shown.add(item.seriesId));
     const owners = DashboardTool.followedOwners({ series, continueIds, hidden });
     const candidates = DashboardTool.followedUpdatedCandidates({
       series,
@@ -436,7 +517,7 @@ export const DashboardTool = {
     return {
       continueReading,
       followedUpdated,
-      unfinished: DashboardTool.unfinished({ series, exclude: shown, limit: DASHBOARD_LIMITS.unfinished, hidden, t }),
+      unfinished,
       recentlyUpdated: DashboardTool.recentlyUpdated({
         series,
         limit: DASHBOARD_LIMITS.recentlyUpdated,

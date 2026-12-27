@@ -1,6 +1,6 @@
 import { getStrings } from '../../shared/i18n/strings';
 import type { Serie } from '../../shared/tools/serials';
-import { CONTINUE_CANDIDATE_BUFFER, DASHBOARD_LIMITS, DashboardTool } from './dashboard.tool';
+import { CONTINUE_CANDIDATE_BUFFER, DASHBOARD_LIMITS, DASHBOARD_POOLS, DashboardTool } from './dashboard.tool';
 
 const t = getStrings('en');
 const NOW = 1_800_000_000_000;
@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('DashboardTool.continueCandidates', () => {
-  it('keeps only started-and-unfinished series, most recently read first, plus the buffer', () => {
+  it('keeps only started-and-unfinished series, most recently read first', () => {
     const series = [
       serie({ id: 'unread', pages: { read: 0, total: 10 } }),
       serie({ id: 'done', pages: { read: 10, total: 10 }, lastUpdatesUTC: { readDate: NOW } }),
@@ -35,19 +35,20 @@ describe('DashboardTool.continueCandidates', () => {
     expect(DashboardTool.continueCandidates({ series, limit: 5 }).map(s => s.id)).toEqual(['new', 'old']);
   });
 
-  it('caps at limit + buffer', () => {
+  it('caps at the limit', () => {
     const series = Array.from({ length: 20 }, (_, i) =>
       serie({ id: String(i), pages: { read: 1, total: 10 }, lastUpdatesUTC: { readDate: NOW - i } }),
     );
-    expect(DashboardTool.continueCandidates({ series, limit: 3 })).toHaveLength(3 + CONTINUE_CANDIDATE_BUFFER);
+    expect(DashboardTool.continueCandidates({ series, limit: 3 })).toHaveLength(3);
   });
 
-  it('treats a missing or year-1 read date as the oldest', () => {
+  it('leaves out what was last read more than 30 days ago, or has no read date', () => {
     const series = [
       serie({ id: 'never', pages: { read: 1, total: 10 }, lastUpdatesUTC: { readDate: -62_135_596_800_000 } }),
-      serie({ id: 'some', pages: { read: 1, total: 10 }, lastUpdatesUTC: { readDate: NOW } }),
+      serie({ id: 'limit', pages: { read: 1, total: 10 }, lastUpdatesUTC: { readDate: NOW - 30 * 24 * HOUR } }),
+      serie({ id: 'past', pages: { read: 1, total: 10 }, lastUpdatesUTC: { readDate: NOW - 30 * 24 * HOUR - 1 } }),
     ];
-    expect(DashboardTool.continueCandidates({ series, limit: 5 }).map(s => s.id)).toEqual(['some', 'never']);
+    expect(DashboardTool.continueCandidates({ series, limit: 5 }).map(s => s.id)).toEqual(['limit']);
   });
 });
 
@@ -574,6 +575,12 @@ describe('DashboardTool — series hidden from "continue reading"', () => {
     expect(DashboardTool.continueCandidates({ series: [readAgain, other], limit: 5, hidden }).map(s => s.id)).toEqual(['abandoned', 'other']);
   });
 
+  it('keeps hidden a date remembered in the server\'s local time, now that the same reading comes in UTC', () => {
+    const hidden = new Map([['abandoned', READ_AT - 3 * HOUR]]);
+    expect(DashboardTool.continueCandidates({ series: [abandoned()], limit: 5, hidden })).toEqual([]);
+    expect(DashboardTool.continueCandidates({ series: [abandoned(READ_AT + 1)], limit: 5, hidden })).toHaveLength(1);
+  });
+
   it('hides a series that was never read (date 0) until it is', () => {
     const neverRead = serie({ id: 'never', pages: { read: 3, total: 10 } });
     const hidden = new Map([['never', 0]]);
@@ -611,5 +618,99 @@ describe('DashboardTool — series hidden from "continue reading"', () => {
     });
     expect(data.unfinished.map(i => i.seriesId)).toEqual(['other']);
     expect(data.stats.inProgress).toBe(2);
+  });
+});
+
+// The example the rule was agreed on: today is Dec 27.
+describe('DashboardTool.build — order of the rails of what is being read', () => {
+  const TODAY = Date.UTC(2026, 11, 27, 15);
+  const day = (month: number, date: number) => Date.UTC(2026, month - 1, date, 12);
+  // `arrivals`: how many of the last chapters were added on `arrivedAt`; the others are from January.
+  const book = ({ id, total, read, readAt, arrivedAt, arrivals = 1 }: { id: string; total: number; read: number; readAt: number; arrivedAt: number; arrivals?: number }) => {
+    const chapters = Array.from({ length: total }, (_, i) => ({
+      id: `${id}-${i + 1}`,
+      number: i + 1,
+      readStatus: i < read ? 'READ' : 'UNREAD',
+      createdUtc: new Date(i >= total - arrivals ? arrivedAt : day(1, 1)).toISOString(),
+    })) as unknown as Serie['chapters'];
+    const row = serie({ id, pages: { read: read * 10, total: total * 10 }, lastUpdatesUTC: { readDate: readAt, chapterAdded: arrivedAt } });
+    const resumePoint: Serie['resumePoint'] = read < total ? { stoppedAtChapterId: `${id}-${read + 1}`, stoppedAtChapterIndex: read, status: 'UNREAD' } : undefined;
+    return { row, digest: serie({ id, chapters, resumePoint }) };
+  };
+  const lua = book({ id: 'lua', total: 30, read: 29, readAt: day(12, 10), arrivedAt: day(12, 26) });
+  const vento = book({ id: 'vento', total: 88, read: 87, readAt: day(12, 20), arrivedAt: day(12, 25) });
+  const flor = book({ id: 'flor', total: 43, read: 40, readAt: day(12, 22), arrivedAt: day(12, 24), arrivals: 3 });
+  const cacador = book({ id: 'cacador', total: 120, read: 45, readAt: day(12, 27), arrivedAt: day(12, 15) });
+  const torre = book({ id: 'torre', total: 60, read: 52, readAt: day(12, 5), arrivedAt: day(12, 23) });
+  const mar = book({ id: 'mar', total: 200, read: 20, readAt: day(11, 1), arrivedAt: day(12, 26) });
+  const ilha = book({ id: 'ilha', total: 15, read: 14, readAt: day(10, 20), arrivedAt: day(12, 24) });
+
+  beforeEach(() => jest.spyOn(Date, 'now').mockReturnValue(TODAY));
+
+  const rails = (books: Array<{ row: Serie; digest: Serie }>, { digestsIn = true }: { digestsIn?: boolean } = {}) => {
+    const series = books.map(b => b.row);
+    const digestOf = new Map(books.map(b => [b.row.id, b.digest]));
+    const candidates = DashboardTool.continueCandidates({ series, limit: DASHBOARD_POOLS.continueReading });
+    const data = DashboardTool.build({
+      series,
+      followedIds: new Set(),
+      continueSeries: digestsIn ? candidates.map(c => digestOf.get(c.id)!) : [],
+      continueIds: DashboardTool.continueIds({ candidates }),
+      unfinishedDigests: digestsIn ? digestOf : new Map(),
+      followedDigests: new Map(),
+      localProgress: new Map(),
+      t,
+    });
+    return { continueReading: data.continueReading.map(i => i.seriesId), unfinished: data.unfinished.map(i => i.seriesId) };
+  };
+
+  it('puts the caught-up series first, then the most recently read, and what is stopped for over 30 days in "not finished yet"', () => {
+    expect(rails([mar, torre, flor, ilha, cacador, vento, lua])).toEqual({
+      continueReading: ['lua', 'vento', 'flor', 'cacador', 'torre'],
+      unfinished: ['ilha', 'mar'],
+    });
+  });
+
+  it('a series read to the end leaves the rail, and nothing stopped takes its place', () => {
+    const luaDone = book({ id: 'lua', total: 30, read: 30, readAt: TODAY, arrivedAt: day(12, 26) });
+    expect(rails([mar, torre, flor, ilha, cacador, vento, luaDone]).continueReading).toEqual(['vento', 'flor', 'cacador', 'torre']);
+  });
+
+  it('a stopped series is back the moment it is read again', () => {
+    const marAgain = book({ id: 'mar', total: 200, read: 21, readAt: TODAY, arrivedAt: day(12, 26) });
+    expect(rails([marAgain, cacador, lua]).continueReading).toEqual(['lua', 'mar', 'cacador']);
+  });
+
+  it('sends to "not finished yet" what does not fit in the rail', () => {
+    const many = Array.from({ length: DASHBOARD_LIMITS.continueReading }, (_, i) =>
+      book({ id: `m${i}`, total: 50, read: 10, readAt: TODAY - i, arrivedAt: day(1, 2) }),
+    );
+    const { continueReading, unfinished } = rails([...many, torre, mar, lua]);
+    expect(continueReading).toHaveLength(DASHBOARD_LIMITS.continueReading);
+    expect(continueReading[0]).toBe('lua');
+    expect(unfinished).toEqual([`m${DASHBOARD_LIMITS.continueReading - 1}`, 'torre', 'mar']);
+  });
+
+  it('a long series read after its last chapter arrived is not caught up, even by minutes', () => {
+    const arrivedAt = Date.UTC(2026, 11, 26, 21, 12);
+    const long = (readAt: number) => book({ id: 'long', total: 138, read: 3, readAt, arrivedAt, arrivals: 135 });
+    const readAfter = long(arrivedAt + 27 * 60_000);
+    const readBefore = long(arrivedAt - 60_000);
+    expect(DashboardTool.progressOf({ serie: readAfter.row, digest: readAfter.digest })).toEqual({ caughtUp: false, missing: 135 });
+    expect(DashboardTool.progressOf({ serie: readBefore.row, digest: readBefore.digest })).toEqual({ caughtUp: true, missing: 135 });
+  });
+
+  it('does not count a special as a chapter left to read', () => {
+    const special = { id: 'lua-extra', number: 31, isSpecial: true, readStatus: 'UNREAD' } as unknown as Serie['chapters'][number];
+    const digest = { ...lua.digest, chapters: [...lua.digest.chapters, special] };
+    expect(DashboardTool.progressOf({ serie: lua.row, digest })).toEqual({ caughtUp: true, missing: 1 });
+  });
+
+  it('before any digest arrives, draws "not finished yet" by last read date and keeps the candidates out of it', () => {
+    expect(rails([ilha, mar, lua], { digestsIn: false })).toEqual({ continueReading: [], unfinished: ['mar', 'ilha'] });
+  });
+
+  it('drops from "not finished yet" a series whose digest says nothing is left', () => {
+    expect(rails([mar, { ...ilha, digest: serie({ id: 'ilha' }) }]).unfinished).toEqual(['mar']);
   });
 });

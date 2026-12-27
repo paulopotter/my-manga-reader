@@ -9,9 +9,10 @@ import { FollowedSeriesService } from '../../../shared/services/followed-series'
 import { HiddenContinueManager, ReadingProgressManager } from '../../../shared/managers/store';
 import { SerialService, SerialsService } from '../../../shared/services/serials';
 import { ConcurrencyTool } from '../../../shared/tools/concurrency';
+import { DateTool } from '../../../shared/tools/date';
 import { DEFAULT_HOME_SETTINGS, HomeSettingsTool, type HomeSettings } from '../../../shared/tools/home-settings';
 import { FollowedSyncTool, SeriesTool, SerieEvents, SerieTool, type Serie } from '../../../shared/tools/serials';
-import { DASHBOARD_LIMITS, DashboardTool } from '../dashboard.tool';
+import { DASHBOARD_LIMITS, DASHBOARD_POOLS, DashboardTool } from '../dashboard.tool';
 import type { DashboardData, DashboardItem, DashboardStatus, LocalProgress } from '../dashboard.types';
 
 // How many "continue reading" digests are fetched at once. Each is a whole series (all its chapters),
@@ -24,6 +25,8 @@ interface Source {
   continueSeries: Serie[];
   // The series "continue reading" owns (known from the list), which the rails of things to do leave out.
   continueIds: Set<string>;
+  // The digests of the "not finished yet" candidates that are in so far, by id: they decide its order.
+  unfinishedDigests: Map<string, Serie>;
   // What is known of the digests of the "followed series updated" candidates: a digest, null when it
   // could not be had, no entry while it is on its way.
   followedDigests: Map<string, Serie | null>;
@@ -33,7 +36,7 @@ function sameHidden({ previous, next }: { previous: Map<string, number>; next: M
   return previous.size === next.size && [...next].every(([id, date]) => previous.get(id) === date);
 }
 
-type DigestTask = { kind: 'continue'; serie: Serie; index: number } | { kind: 'followed'; serie: Serie };
+type DigestTask = { kind: 'continue'; serie: Serie; index: number } | { kind: 'followed' | 'unfinished'; serie: Serie };
 
 // useDashboard — loads the series list (cache-first, the same call the Library makes), the
 // followed ids, and a digest for each "continue reading" candidate, then hands them to
@@ -45,7 +48,8 @@ type DigestTask = { kind: 'continue'; serie: Serie; index: number } | { kind: 'f
 //
 // The screen paints as soon as the series list is in: every rail but "continue reading" is built from
 // the list alone, and the digests that rail needs can take seconds (a cold or very long series), so
-// nothing else waits for them. Its tiles appear one by one as each digest arrives.
+// nothing else waits for them. Its tiles appear one by one as each digest arrives, each in its place;
+// "not finished yet" is drawn at once and settles into its order the same way.
 //
 // What it loads stays raw. The adult-content filter runs at read time over that source, before the
 // rails are built — so a hidden series is absent from every rail and from the stats alike.
@@ -65,6 +69,7 @@ export function useDashboard() {
   const [localProgress, setLocalProgress] = useState<Map<string, LocalProgress>>(new Map());
   // What the rails show right now, so a reload starts from it instead of from nothing.
   const shownContinueRef = useRef<Serie[]>([]);
+  const shownUnfinishedRef = useRef<Map<string, Serie>>(new Map());
   const shownFollowedRef = useRef<Map<string, Serie | null>>(new Map());
   // null until the first load: nothing on screen to be out of date yet.
   const shownFollowedIdsRef = useRef<Set<string> | null>(null);
@@ -110,8 +115,14 @@ export function useDashboard() {
       if (request !== requestRef.current) {return;}
       setHidden(previous => (sameHidden({ previous, next: hiddenNow }) ? previous : hiddenNow));
       setSettings(previous => (HomeSettingsTool.same({ a: previous, b: settingsNow }) ? previous : settingsNow));
-      const candidates = DashboardTool.continueCandidates({ series, limit: DASHBOARD_LIMITS.continueReading, hidden: hiddenNow });
-      const continueIds = DashboardTool.continueIds({ candidates, limit: DASHBOARD_LIMITS.continueReading });
+      const candidates = DashboardTool.continueCandidates({ series, limit: DASHBOARD_POOLS.continueReading, hidden: hiddenNow });
+      const continueIds = DashboardTool.continueIds({ candidates });
+      const unfinishedCandidates = DashboardTool.unfinishedCandidates({
+        series,
+        exclude: continueIds,
+        limit: DASHBOARD_POOLS.unfinished,
+        hidden: hiddenNow,
+      });
       const followedCandidates = DashboardTool.followedUpdatedCandidates({
         series,
         followedIds: followed,
@@ -126,27 +137,42 @@ export function useDashboard() {
       followedCandidates.forEach(candidate => {
         if (shownFollowedRef.current.has(candidate.id)) {digests.set(candidate.id, shownFollowedRef.current.get(candidate.id) ?? null);}
       });
+      const unfinishedDigests = new Map<string, Serie>();
+      unfinishedCandidates.forEach(({ id }) => {
+        const known = shownUnfinishedRef.current.get(id) ?? shown.get(id);
+        if (known) {unfinishedDigests.set(id, known);}
+      });
       const publish = () => {
         if (request !== requestRef.current) {return;}
         const next = resolved.filter((s): s is Serie => s != null);
         // Nothing the tiles show has changed: leave the screen alone.
         if (
           DashboardTool.sameContinue({ previous: shownContinueRef.current, next }) &&
+          DashboardTool.sameDigests({ previous: shownUnfinishedRef.current, next: unfinishedDigests }) &&
           DashboardTool.sameDigests({ previous: shownFollowedRef.current, next: digests })
         ) {
           return;
         }
         shownContinueRef.current = next;
+        shownUnfinishedRef.current = new Map(unfinishedDigests);
         shownFollowedRef.current = new Map(digests);
-        setSource({ series, followedIds: followed, continueSeries: next, continueIds, followedDigests: new Map(digests) });
+        setSource({ series, followedIds: followed, continueSeries: next, continueIds, unfinishedDigests: new Map(unfinishedDigests), followedDigests: new Map(digests) });
       };
 
       if (request !== requestRef.current) {return;}
       shownFollowedIdsRef.current = followed;
       // Paint now, with what is already known for the rails that need a digest.
       shownContinueRef.current = resolved.filter((s): s is Serie => s != null);
+      shownUnfinishedRef.current = new Map(unfinishedDigests);
       shownFollowedRef.current = new Map(digests);
-      setSource({ series, followedIds: followed, continueSeries: shownContinueRef.current, continueIds, followedDigests: new Map(digests) });
+      setSource({
+        series,
+        followedIds: followed,
+        continueSeries: shownContinueRef.current,
+        continueIds,
+        unfinishedDigests: new Map(unfinishedDigests),
+        followedDigests: new Map(digests),
+      });
       setStatus('ready');
       setContinueLoading(shownContinueRef.current.length === 0 && candidates.length > 0);
       setFollowedLoading(digests.size === 0 && followedCandidates.length > 0);
@@ -155,6 +181,7 @@ export function useDashboard() {
       const tasks: DigestTask[] = [
         ...candidates.map((serie, index): DigestTask => ({ kind: 'continue', serie, index })),
         ...followedCandidates.map((serie): DigestTask => ({ kind: 'followed', serie })),
+        ...unfinishedCandidates.map((serie): DigestTask => ({ kind: 'unfinished', serie })),
       ];
       await ConcurrencyTool.each({
         items: tasks,
@@ -169,6 +196,8 @@ export function useDashboard() {
           const serie = digest?.isSuccess ? SerieTool.normalize.digest({ digest }) : null;
           if (task.kind === 'continue') {
             if (serie) {resolved[task.index] = serie;}
+          } else if (task.kind === 'unfinished') {
+            if (serie) {unfinishedDigests.set(task.serie.id, serie);}
           } else {
             digests.set(task.serie.id, serie);
           }
@@ -182,6 +211,17 @@ export function useDashboard() {
       }
       // One line per load, so a slow open can be told apart on the device: the list, or the digests.
       console.log(`[dashboard] list=${listMs}ms digests=${Date.now() - startedAt - listMs}ms candidates=${candidates.length} force=${force}`);
+      // What the order of "continue reading" is made of (ids only), so a tile that looks out of place on the
+      // device can be traced to its data.
+      const isoOrNone = (epochMs: number | undefined) => (epochMs != null && epochMs > 0 ? DateTool.format.to.utcIso(epochMs) : 'none');
+      console.log(
+        `[dashboard] continue candidates ${candidates
+          .map((serie, index) => {
+            const { caughtUp, missing } = DashboardTool.progressOf({ serie, digest: resolved[index] ?? undefined });
+            return `${serie.id}:read=${isoOrNone(serie.lastUpdatesUTC?.readDate)},missing=${missing},caughtUp=${caughtUp}`;
+          })
+          .join(' ')}`,
+      );
     } catch {
       if (request !== requestRef.current) {return;}
       setContinueLoading(false);
@@ -225,6 +265,7 @@ export function useDashboard() {
       followedIds: source.followedIds,
       continueSeries: source.continueSeries.filter(serie => visibleIds.has(serie.id)),
       continueIds: source.continueIds,
+      unfinishedDigests: source.unfinishedDigests,
       followedDigests: source.followedDigests,
       localProgress,
       hidden,
